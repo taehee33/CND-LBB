@@ -1,0 +1,44 @@
+// 화면 확인용: 설정·로그·업데이트 창을 예시 데이터로 그려 PNG로 저장
+// swiftc -parse-as-library Sources/{ClickFilter,LogStore,Settings,Views,Updater}.swift tools/snapshot.swift -o build/snap && build/snap <폴더>
+import SwiftUI
+import ServiceManagement
+@main struct Snapshot {
+    @MainActor static func main() async throws {
+        let out = URL(fileURLWithPath: CommandLine.arguments[1])
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("cnd-snap-\(getpid())")
+        let log = LogStore(directory: dir)
+        let kinds: [(ClickFilter.Kind, Double)] = [(.click, 0), (.corrected, 1.5), (.click, 0), (.missed, 4.7), (.drag, 312.4)]
+        for i in 0..<40 {
+            let k = kinds[i % 5]
+            log.append(button: i % 7 == 0 ? 3 : 0, outcome: .init(kind: k.0, start: .zero, distance: k.1, duration: 0.1), date: Date())
+        }
+        let d = UserDefaults(suiteName: "cnd-snap")!
+        NSApplication.shared.setActivationPolicy(.prohibited)
+        func snap(_ w: NSWindow, _ name: String) {
+            w.appearance = NSAppearance(named: .aqua)
+            w.setFrameOrigin(NSPoint(x: -5000, y: -5000)); w.orderFrontRegardless()
+            RunLoop.main.run(until: Date().addingTimeInterval(1))
+            let view = w.contentView!.superview!      // 제목·탭 막대까지
+            let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds)!
+            view.cacheDisplay(in: view.bounds, to: rep)
+            try! rep.representation(using: .png, properties: [:])!.write(to: out.appendingPathComponent(name))
+        }
+        let settings = Settings(defaults: d), status = Status()
+        status.active = true; status.corrected = 15; status.missed = 3
+        let w = makeSettingsWindow(settings: settings, status: status, log: log, agent: .mainApp, openLog: {})
+        for i in 0..<4 {
+            (w.contentViewController as! NSTabViewController).selectedTabViewItemIndex = i
+            snap(w, "tab\(i).png")
+        }
+        let l = NSWindow(contentViewController: NSHostingController(rootView: LogView(settings: settings, log: log)))
+        l.setContentSize(NSSize(width: 640, height: 420))
+        snap(l, "log.png")
+        // 실제 GitHub 응답 확인
+        let sample = try await Updater.fetchLatest(repo: "taehee33/MissionGroup")
+        print("MissionGroup 최신:", sample?.version ?? "없음")
+        print("ClickNoDrag 최신:", try await Updater.fetchLatest()?.version ?? "없음")
+        let a = Updater.updateAlert(sample!); a.layout()
+        snap(a.window, "update.png")
+        try? FileManager.default.removeItem(at: dir)
+    }
+}
