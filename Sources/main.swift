@@ -87,14 +87,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     private func applySettings() {
         tap.thresholds = settings.enabled ? settings.thresholds : []
         log.prune(keep: settings.retentionDays)
-        let policy: NSApplication.ActivationPolicy = settings.showInDock ? .regular : .accessory
-        if NSApp.activationPolicy() != policy {
-            NSApp.setActivationPolicy(policy)
-            // 정책을 바꾸면 열려 있던 창이 뒤로 숨으므로 다시 앞으로
-            if let window = windows.values.first(where: \.isVisible) {
-                DispatchQueue.main.async { NSApp.activate(ignoringOtherApps: true); window.makeKeyAndOrderFront(nil) }
-            }
-        }
+        DockIcon.apply(settings.showInDock ? .regular : .accessory, windows: Array(windows.values))
         updateIcon()
     }
 
