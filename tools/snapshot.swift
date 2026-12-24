@@ -10,14 +10,22 @@ import ServiceManagement
         let kinds: [(ClickFilter.Kind, Double)] = [(.click, 0), (.corrected, 1.5), (.click, 0), (.missed, 4.7), (.drag, 312.4)]
         for i in 0..<40 {
             let k = kinds[i % 5]
-            log.append(button: i % 7 == 0 ? 3 : 0, outcome: .init(kind: k.0, start: .zero, distance: k.1, duration: 0.1), date: Date())
+            log.append(button: i % 7 == 0 ? 3 : 0, outcome: .init(kind: k.0, start: .zero, distance: k.1, duration: 0.08 + Double(i * 37 % 60) / 1000),
+                       date: Date().addingTimeInterval(Double(i - 40) * 2.7))
         }
         let d = UserDefaults(suiteName: "cnd-snap")!
-        NSApplication.shared.setActivationPolicy(.prohibited)
+        NSApplication.shared.setActivationPolicy(.accessory)
         func snap(_ w: NSWindow, _ name: String) {
             w.appearance = NSAppearance(named: .aqua)
-            w.setFrameOrigin(NSPoint(x: -5000, y: -5000)); w.orderFrontRegardless()
+            w.center(); NSApp.activate(ignoringOtherApps: true); w.makeKeyAndOrderFront(nil)
             RunLoop.main.run(until: Date().addingTimeInterval(1))
+            // 화면 기록 권한이 있으면 보이는 그대로, 없으면 뷰만 그려서 저장
+            let p = Process()
+            p.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
+            p.arguments = ["-x", "-o", "-l\(w.windowNumber)", out.appendingPathComponent(name).path]
+            try? FileManager.default.removeItem(at: out.appendingPathComponent(name))
+            try? p.run(); p.waitUntilExit()
+            if FileManager.default.fileExists(atPath: out.appendingPathComponent(name).path) { return }
             let view = w.contentView!.superview!      // 제목·탭 막대까지
             let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds)!
             view.cacheDisplay(in: view.bounds, to: rep)
@@ -31,6 +39,7 @@ import ServiceManagement
             snap(w, "tab\(i).png")
         }
         let l = NSWindow(contentViewController: NSHostingController(rootView: LogView(settings: settings, log: log)))
+        l.title = "ClickNoDrag 로그"
         l.setContentSize(NSSize(width: 640, height: 420))
         snap(l, "log.png")
         // 실제 GitHub 응답 확인
