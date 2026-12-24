@@ -1,2 +1,6 @@
 build/
 .DS_Store
+# 원인 조사용 클릭 기록 도구와 실제 클릭 기록
+/clickwatch
+/clickwatch.swift
+/clickwatch.csv
