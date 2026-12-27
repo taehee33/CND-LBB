@@ -7,7 +7,7 @@ rm -rf build && mkdir -p build
 swift test
 A=build/CND+LBB.app/Contents
 mkdir -p "$A/MacOS" "$A/Library/LaunchAgents" "$A/Resources"
-cp Resources/AppIcon.icns "$A/Resources/"
+cp Resources/AppIcon.icns Resources/ThirdPartyNotices.txt "$A/Resources/"
 cp Resources/Info.plist "$A/"
 cp Resources/com.hantaehee.mouse.agent.plist "$A/Library/LaunchAgents/"
 PIDS=()

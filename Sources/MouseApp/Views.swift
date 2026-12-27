@@ -22,7 +22,8 @@ func makeSettingsWindow(settings: Settings, status: Status, log: LogStore, agent
         tabs.addTabViewItem(item)
     }
     add("일반", "gearshape", GeneralTab(settings: settings, status: status, agent: agent))
-    add("버튼별 기준", "computermouse", ButtonsTab(settings: settings))
+    add("마우스", "computermouse", MiceTab(settings: settings, status: status))
+    add("버튼별 기준", "cursorarrow.click", ButtonsTab(settings: settings))
     add("로그", "list.bullet.rectangle", LogTab(settings: settings, log: log, openLog: openLog))
     add("권한·시스템", "lock.shield", SystemTab(status: status))
     let w = NSWindow(contentViewController: tabs)
@@ -99,6 +100,55 @@ private struct GeneralTab: View {
         .onAppear { registered = agent.status == .enabled }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             registered = agent.status == .enabled
+        }
+    }
+}
+
+private struct MiceTab: View {
+    @ObservedObject var settings: Settings
+    @ObservedObject var status: Status
+    @State private var renaming: Mouse?
+    @State private var newName = ""
+
+    var body: some View {
+        Form {
+            if !WheelSource.isAvailable {
+                Label("이 macOS 버전에서는 마우스를 구분할 수 없어 휠 방향을 바꿀 수 없습니다.", systemImage: "exclamationmark.triangle.fill")
+                    .font(.caption).foregroundStyle(.orange)
+            } else if !status.active {
+                Label("손쉬운 사용 권한이 없어 휠 방향이 적용되지 않습니다. 권한·시스템 탭에서 허용해 주세요.", systemImage: "exclamationmark.triangle.fill")
+                    .font(.caption).foregroundStyle(.orange)
+            }
+            ForEach($settings.mice) { $mouse in
+                Section {
+                    LabeledContent {
+                        Button("이름 바꾸기…") { newName = mouse.displayName; renaming = mouse }
+                    } label: {
+                        Text(mouse.displayName).font(.headline)
+                        if !mouse.name.isEmpty { Text(mouse.product) }
+                        if status.lastWheel == mouse.id { Text("마지막으로 휠을 굴린 마우스") }
+                    }
+                    direction("세로 휠 방향", $mouse.reverseVertical)
+                    direction("가로 휠 방향", $mouse.reverseHorizontal)
+                }
+            }
+            Section {
+                Note(settings.mice.isEmpty ? "마우스 휠을 굴리면 그 마우스가 여기에 나타납니다."
+                                           : "다른 마우스를 추가하려면 그 마우스의 휠을 굴리세요.")
+                Note("트랙패드와 포인터 속도는 바꾸지 않습니다. 다른 마우스 앱에서도 방향을 뒤집으면 원래대로 돌아가니 한 곳에서만 설정하세요.")
+            }
+        }
+        .alert("마우스 이름", isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } }), presenting: renaming) { mouse in
+            TextField(mouse.product, text: $newName)
+            Button("저장") { settings.rename(mouse.id, to: newName) }
+            Button("취소", role: .cancel) {}
+        } message: { _ in Text("비워 두면 원래 이름으로 표시합니다.") }
+    }
+
+    private func direction(_ title: String, _ value: Binding<Bool>) -> some View {
+        Picker(title, selection: value) {
+            Text("시스템 설정대로").tag(false)
+            Text("반대로").tag(true)
         }
     }
 }
@@ -207,7 +257,7 @@ private struct SystemTab: View {
                             .foregroundStyle(status.active ? .green : .orange)
                     }
                 }
-                Note("마우스 버튼 신호를 바로잡는 데 필요합니다. 허용하면 몇 초 안에 자동으로 시작합니다.")
+                Note("클릭을 바로잡고 휠 방향을 바꾸는 데 필요합니다. 허용하면 몇 초 안에 자동으로 시작합니다.")
             }
             Section("시스템") {
                 LabeledContent("로그인 항목") { Button("설정 열기") { SMAppService.openSystemSettingsLoginItems() } }

@@ -1,5 +1,5 @@
 // 화면 확인용: 설정·로그·업데이트 창을 예시 데이터로 그려 PNG로 저장
-// swiftc -parse-as-library Sources/MouseApp/{AppInfo,ClickFilter,LogStore,Settings,Views,Updater}.swift tools/snapshot.swift -o build/snap && build/snap <폴더>
+// swiftc -parse-as-library Sources/MouseApp/{AppInfo,ClickFilter,LogStore,Settings,Wheel,Views,Updater}.swift tools/snapshot.swift -o build/snap && build/snap <폴더>
 import SwiftUI
 import ServiceManagement
 @main struct Snapshot {
@@ -32,9 +32,11 @@ import ServiceManagement
             try! rep.representation(using: .png, properties: [:])!.write(to: out.appendingPathComponent(name))
         }
         let settings = Settings(defaults: d), status = Status()
+        settings.mice = [Mouse(id: "046d:c54d", product: "USB Receiver", name: "DEX2", reverseVertical: true), Mouse(id: "046d:b034", product: "MX Master 3S")]
+        status.lastWheel = "046d:c54d"
         status.active = true; status.corrected = 15; status.missed = 3
         let w = makeSettingsWindow(settings: settings, status: status, log: log, agent: .mainApp, openLog: {})
-        for i in 0..<4 {
+        for i in 0..<5 {
             (w.contentViewController as! NSTabViewController).selectedTabViewItemIndex = i
             snap(w, "tab\(i).png")
         }

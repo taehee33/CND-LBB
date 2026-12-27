@@ -48,6 +48,54 @@ final class MouseAppTests: XCTestCase {
         check(Settings.slot(0) == 0 && Settings.slot(4) == 4 && Settings.slot(9) == 5, "5번부터는 그 밖의 버튼")
     }
 
+    private func scroll(_ v: Int32, _ h: Int32, unit: CGScrollEventUnit = .line) -> CGEvent {
+        CGEvent(scrollWheelEvent2Source: nil, units: unit, wheelCount: 2, wheel1: v, wheel2: h, wheel3: 0)!
+    }
+    /// 세로 줄·고정소수·점, 가로 줄·고정소수·점
+    private func values(_ e: CGEvent) -> [Double] {
+        let fields: [CGEventField] = [.scrollWheelEventDeltaAxis1, .scrollWheelEventFixedPtDeltaAxis1, .scrollWheelEventPointDeltaAxis1,
+                                      .scrollWheelEventDeltaAxis2, .scrollWheelEventFixedPtDeltaAxis2, .scrollWheelEventPointDeltaAxis2]
+        return fields.map { e.getDoubleValueField($0) }
+    }
+
+    func testWheelReverse() throws {
+        for unit in [CGScrollEventUnit.line, .pixel] {
+            let before = values(scroll(3, -2, unit: unit))
+            check(before[2] != 0 && before[5] != 0, "시험할 스크롤 값이 있음")
+            for (v, h) in [(true, false), (false, true), (true, true), (false, false)] {
+                let e = scroll(3, -2, unit: unit)
+                WheelSource.reverse(e, vertical: v, horizontal: h)
+                let want = before.enumerated().map { ($0.offset < 3 ? v : h) ? -$0.element : $0.element }
+                check(values(e) == want, "세로 \(v), 가로 \(h): 고른 방향의 부호만 바뀌고 크기는 그대로. \(before) → \(values(e))")
+            }
+        }
+    }
+
+    func testWheelDevice() throws {
+        let dex = WheelSource.mouse(vendor: 0x46d, product: 0xc54d, name: "USB Receiver", acceleration: "HIDMouseAcceleration")
+        check(dex == Mouse(id: "046d:c54d", product: "USB Receiver"), "수신기로 연결한 마우스는 등록하고 방향은 그대로")
+        check(WheelSource.mouse(vendor: 0x4c, product: 0x324, name: "태희의 Magic Trackpad", acceleration: nil) == nil, "이름으로 트랙패드 제외")
+        check(WheelSource.mouse(vendor: 0x4c, product: 0x324, name: "내 패드", acceleration: "HIDTrackpadAcceleration") == nil, "이름을 바꾼 트랙패드도 제외")
+        check(WheelSource.mouse(vendor: 0, product: 0, name: "Apple Internal Keyboard / Trackpad", acceleration: nil) == nil, "내장 기기 제외")
+    }
+
+    func testMice() throws {
+        let suite = "mouseapp-mice-\(getpid())"
+        let ud = UserDefaults(suiteName: suite)!
+        defer { UserDefaults.standard.removePersistentDomain(forName: suite) }
+        let st = Settings(defaults: ud)
+        check(st.mice.isEmpty, "처음에는 등록된 마우스가 없음")
+        st.register(Mouse(id: "a", product: "USB Receiver")); st.register(Mouse(id: "b", product: "MX"))
+        st.mice[0].reverseVertical = true
+        st.rename("a", to: "  DEX2 ")
+        st.register(Mouse(id: "a", product: "USB Receiver"))
+        let saved = Settings(defaults: ud).mice
+        check(saved.count == 2 && saved[0].displayName == "DEX2" && saved[0].reverseVertical && !saved[0].reverseHorizontal, "다시 굴려도 이름과 방향이 유지되고 저장됨")
+        check(!saved[1].reverseVertical, "다른 마우스에는 영향 없음")
+        st.rename("a", to: " ")
+        check(st.mice[0].displayName == "USB Receiver", "이름을 비우면 원래 이름")
+    }
+
     func testSettingsImport() throws {
         let suite = "mouseapp-import-\(getpid())"
         let ud = UserDefaults(suiteName: suite)!

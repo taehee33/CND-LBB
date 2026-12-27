@@ -5,6 +5,7 @@ final class Status: ObservableObject {
     @Published var active = false       // 손쉬운 사용 권한이 있고 이벤트 탭이 동작 중
     @Published var corrected = 0        // 오늘 보정한 클릭
     @Published var missed = 0           // 오늘 기준을 넘은 짧은 이동
+    @Published var lastWheel: String?   // 마지막으로 휠을 굴린 마우스(Mouse.id)
 }
 
 final class Settings: ObservableObject {
@@ -20,6 +21,8 @@ final class Settings: ObservableObject {
 
     @Published var enabled: Bool { didSet { save(enabled, "enabled") } }
     @Published var thresholds: [Int] { didSet { save(thresholds, "thresholds") } }
+    /// 휠을 굴려 등록한 마우스
+    @Published var mice: [Mouse] { didSet { save(try? JSONEncoder().encode(mice), "mice") } }
     @Published var logging: Bool { didSet { save(logging, "logging") } }
     @Published var retentionDays: Int { didSet { save(retentionDays, "retentionDays") } }
     @Published var showInDock: Bool { didSet { save(showInDock, "showInDock") } }
@@ -33,13 +36,23 @@ final class Settings: ObservableObject {
         enabled = defaults.bool(forKey: "enabled")
         let saved = defaults.array(forKey: "thresholds") as? [Int]
         thresholds = saved?.count == Self.buttonNames.count ? saved! : Self.defaultThresholds
+        mice = defaults.data(forKey: "mice").flatMap { try? JSONDecoder().decode([Mouse].self, from: $0) } ?? []
         logging = defaults.bool(forKey: "logging")
         retentionDays = defaults.integer(forKey: "retentionDays")
         showInDock = defaults.bool(forKey: "showInDock")
         autoCheckUpdates = defaults.bool(forKey: "autoCheckUpdates")
         launchAtLogin = defaults.bool(forKey: "launchAtLogin")
     }
-    private func save(_ value: Any, _ key: String) { defaults.set(value, forKey: key); onChange?() }
+    private func save(_ value: Any?, _ key: String) { defaults.set(value, forKey: key); onChange?() }
+
+    /// 처음 굴린 마우스만 추가한다. 방향은 시스템 설정대로 시작한다.
+    func register(_ mouse: Mouse) {
+        if !mice.contains(where: { $0.id == mouse.id }) { mice.append(mouse) }
+    }
+    func rename(_ id: String, to name: String) {
+        guard let i = mice.firstIndex(where: { $0.id == id }) else { return }
+        mice[i].name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
 
     static func thresholdName(_ px: Int, slot: Int) -> String {
         (px == 0 ? "보정 안 함 · 로그 안 남김" : "\(px)px 미만") + (px == defaultThresholds[slot] ? " (기본)" : "")

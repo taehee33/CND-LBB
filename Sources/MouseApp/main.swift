@@ -61,6 +61,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
             }
             if settings.logging { self.log.append(button: button, outcome: outcome) }
         }
+        tap.onWheel = { [weak self] mouse in
+            settings.register(mouse)
+            self?.status.lastWheel = mouse.id
+        }
         settings.onChange = { [weak self] in self?.applySettings() }
         loadCounts()
         applySettings()
@@ -86,6 +90,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
 
     private func applySettings() {
         tap.thresholds = settings.enabled ? settings.thresholds : []
+        tap.mice = Dictionary(settings.mice.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })   // 클릭 보정을 꺼도 휠 방향은 유지
         log.prune(keep: settings.retentionDays)
         DockIcon.apply(settings.showInDock ? .regular : .accessory, windows: Array(windows.values))
         updateIcon()
