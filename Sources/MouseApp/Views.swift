@@ -1,3 +1,4 @@
+import BatteryCore
 import SwiftUI
 import ServiceManagement
 
@@ -7,7 +8,7 @@ func sizeText(_ bytes: Int) -> String {
 
 // MARK: - 설정 창 (상단 아이콘 탭)
 
-func makeSettingsWindow(settings: Settings, status: Status, log: LogStore, agent: SMAppService, openLog: @escaping () -> Void) -> NSWindow {
+func makeSettingsWindow(settings: Settings, status: Status, battery: BatteryModel, log: LogStore, agent: SMAppService, openLog: @escaping () -> Void) -> NSWindow {
     let size = NSSize(width: 500, height: 520)
     let tabs = NSTabViewController()
     tabs.tabStyle = .toolbar
@@ -22,8 +23,9 @@ func makeSettingsWindow(settings: Settings, status: Status, log: LogStore, agent
         tabs.addTabViewItem(item)
     }
     add("일반", "gearshape", GeneralTab(settings: settings, status: status, agent: agent))
-    add("마우스", "computermouse", MiceTab(settings: settings, status: status))
-    add("버튼별 기준", "cursorarrow.click", ButtonsTab(settings: settings))
+    add("마우스·트랙패드", "computermouse", MiceTab(settings: settings, status: status, battery: battery))
+    add("배터리", "battery.75percent", BatteryTab(model: battery))
+    add("버튼별 기준", "cursorarrow.click", ButtonsTab(settings: settings, battery: battery))
     add("로그", "list.bullet.rectangle", LogTab(settings: settings, log: log, openLog: openLog))
     add("권한·시스템", "lock.shield", SystemTab(status: status))
     let w = NSWindow(contentViewController: tabs)
@@ -34,7 +36,7 @@ func makeSettingsWindow(settings: Settings, status: Status, log: LogStore, agent
     return w
 }
 
-private struct Note: View {
+struct Note: View {
     let text: String
     init(_ text: String) { self.text = text }
     var body: some View {
@@ -81,6 +83,9 @@ private struct GeneralTab: View {
             }
             Section("앱") {
                 Toggle("로그인 시 실행", isOn: launch)
+                if settings.launchAtLogin && !registered {
+                    Note("시스템 설정의 로그인 항목에서 \(AppInfo.name)가 꺼져 있어 로그인할 때 켜지지 않습니다. 위 스위치를 누르면 그 설정이 열립니다.")
+                }
                 Toggle("Dock에 아이콘 보이기", isOn: $settings.showInDock)
                     .help("끄면 메뉴 막대에만 나타납니다")
                 if Updater.isAvailable {
@@ -107,39 +112,51 @@ private struct GeneralTab: View {
 private struct MiceTab: View {
     @ObservedObject var settings: Settings
     @ObservedObject var status: Status
+    @ObservedObject var battery: BatteryModel
     @State private var renaming: Mouse?
     @State private var newName = ""
 
     var body: some View {
         Form {
             if !WheelSource.isAvailable {
-                Label("이 macOS 버전에서는 마우스를 구분할 수 없어 휠 방향을 바꿀 수 없습니다.", systemImage: "exclamationmark.triangle.fill")
+                Label("이 macOS 버전에서는 기기를 구분할 수 없어 기기별 설정을 쓸 수 없습니다.", systemImage: "exclamationmark.triangle.fill")
                     .font(.caption).foregroundStyle(.orange)
             } else if !status.active {
-                Label("손쉬운 사용 권한이 없어 휠 방향이 적용되지 않습니다. 권한·시스템 탭에서 허용해 주세요.", systemImage: "exclamationmark.triangle.fill")
+                Label("손쉬운 사용 권한이 없어 이 설정이 적용되지 않습니다. 권한·시스템 탭에서 허용해 주세요.", systemImage: "exclamationmark.triangle.fill")
                     .font(.caption).foregroundStyle(.orange)
             }
             ForEach($settings.mice) { $mouse in
+                let device = mouse.battery(in: battery.snapshot)
+                let name = mouse.displayName(device)
                 Section {
                     LabeledContent {
-                        Button("이름 바꾸기…") { newName = mouse.displayName; renaming = mouse }
+                        Button("이름 바꾸기…") { newName = name; renaming = mouse }
                     } label: {
-                        Text(mouse.displayName).font(.headline)
-                        if !mouse.name.isEmpty { Text(mouse.product) }
-                        if status.lastWheel == mouse.id { Text("마지막으로 휠을 굴린 마우스") }
+                        Text(name).font(.headline)
+                        if !mouse.name.isEmpty { Text(device?.name ?? mouse.product) }
+                        if status.lastWheel == mouse.id { Text("마지막으로 스크롤한 기기") }
                     }
-                    direction("세로 휠 방향", $mouse.reverseVertical)
-                    direction("가로 휠 방향", $mouse.reverseHorizontal)
+                    if let device {
+                        LabeledContent {
+                            PercentText(device: device, level: battery.snapshot.level(of: device))
+                        } label: {
+                            Text("배터리")
+                            Text(device.detail(fullThreshold: battery.snapshot.fullThreshold))
+                        }
+                    }
+                    direction("세로 스크롤 방향", $mouse.reverseVertical)
+                    direction("가로 스크롤 방향", $mouse.reverseHorizontal)
+                    if !mouse.isTrackpad { OwnThresholds(settings: settings, mouse: $mouse) }
                 }
             }
             Section {
-                Note(settings.mice.isEmpty ? "마우스 휠을 굴리면 그 마우스가 여기에 나타납니다."
-                                           : "다른 마우스를 추가하려면 그 마우스의 휠을 굴리세요.")
-                Note("트랙패드와 포인터 속도는 바꾸지 않습니다. 다른 마우스 앱에서도 방향을 뒤집으면 원래대로 돌아가니 한 곳에서만 설정하세요.")
+                Note(settings.mice.isEmpty ? "마우스 휠을 굴리거나 트랙패드에서 스크롤하면 그 기기가 여기에 나타납니다."
+                                           : "다른 기기를 추가하려면 그 기기로 스크롤하세요.")
+                Note("포인터 속도는 바꾸지 않습니다. 다른 앱에서도 방향을 뒤집으면 원래대로 돌아가니 한 곳에서만 설정하세요.")
             }
         }
-        .alert("마우스 이름", isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } }), presenting: renaming) { mouse in
-            TextField(mouse.product, text: $newName)
+        .alert("기기 이름", isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } }), presenting: renaming) { mouse in
+            TextField(mouse.battery(in: battery.snapshot)?.name ?? mouse.product, text: $newName)
             Button("저장") { settings.rename(mouse.id, to: newName) }
             Button("취소", role: .cancel) {}
         } message: { _ in Text("비워 두면 원래 이름으로 표시합니다.") }
@@ -153,26 +170,70 @@ private struct MiceTab: View {
     }
 }
 
+/// 버튼마다 클릭 보정 기준을 고르는 줄. 공통 기준과 마우스별 기준에서 함께 쓴다.
+private struct ThresholdPickers: View {
+    @Binding var values: [Int]
+    var body: some View {
+        ForEach(Settings.buttonNames.indices, id: \.self) { slot in
+            Picker(Settings.buttonNames[slot], selection: $values[slot]) {
+                ForEach(Settings.thresholdChoices, id: \.self) { Text(Settings.thresholdName($0, slot: slot)).tag($0) }
+            }
+        }
+    }
+}
+
+/// 마우스 하나의 클릭 보정 기준. 켜면 공통 기준을 복사해서 시작한다.
+private struct OwnThresholds: View {
+    @ObservedObject var settings: Settings
+    @Binding var mouse: Mouse
+    var body: some View {
+        Toggle(isOn: Binding(get: { mouse.thresholds != nil }, set: { mouse.thresholds = $0 ? settings.thresholds : nil })) {
+            Text("클릭 보정 기준 따로 정하기")
+            if !settings.enabled { Text("일반 탭에서 클릭 보정을 켜면 적용됩니다.") }
+            else if mouse.thresholds == nil { Text("지금은 공통 기준을 씁니다.") }
+        }
+        .disabled(!settings.enabled)
+        if let own = mouse.thresholds, own.count == Settings.buttonNames.count {
+            ThresholdPickers(values: Binding(get: { own }, set: { mouse.thresholds = $0 })).disabled(!settings.enabled)
+        }
+    }
+}
+
 private struct ButtonsTab: View {
     @ObservedObject var settings: Settings
+    @ObservedObject var battery: BatteryModel
+    @State private var selected = ""      // Mouse.id. 비어 있으면 공통 기준
+
     var body: some View {
         Form {
-            Section("보정 기준") {
-                ForEach(Settings.buttonNames.indices, id: \.self) { slot in
-                    Picker(Settings.buttonNames[slot], selection: $settings.thresholds[slot]) {
-                        ForEach(Settings.thresholdChoices, id: \.self) { Text(Settings.thresholdName($0, slot: slot)).tag($0) }
+            Section {
+                Picker("기준을 정할 마우스", selection: $selected) {
+                    Text("공통 (모든 마우스)").tag("")
+                    ForEach(settings.mice.filter { !$0.isTrackpad }) { mouse in
+                        Text(mouse.displayName(mouse.battery(in: battery.snapshot)) + (mouse.thresholds == nil ? "" : " (따로 정함)")).tag(mouse.id)
                     }
                 }
-                .disabled(!settings.enabled)
-                Note(settings.enabled ? "누른 채 이 거리보다 적게 움직이면 클릭으로 처리합니다. 높이면 짧은 드래그도 클릭이 될 수 있습니다."
-                                      : "일반 탭에서 클릭 보정을 켜면 바꿀 수 있습니다.")
+                Note("목록에 없는 마우스는 휠을 한 번 굴리면 나타납니다.")
             }
-            Section {
-                HStack {
-                    Spacer()
-                    Button("기본값으로 되돌리기") { settings.thresholds = Settings.defaultThresholds }
-                        .disabled(settings.thresholds == Settings.defaultThresholds)
-                }
+            if let i = settings.mice.firstIndex(where: { $0.id == selected }) {
+                Section { OwnThresholds(settings: settings, mouse: $settings.mice[i]) }
+            } else {
+                common
+            }
+        }
+    }
+
+    @ViewBuilder private var common: some View {
+        Section("공통 보정 기준") {
+            ThresholdPickers(values: $settings.thresholds).disabled(!settings.enabled)
+            Note(settings.enabled ? "누른 채 이 거리보다 적게 움직이면 클릭으로 처리합니다. 높이면 짧은 드래그도 클릭이 될 수 있습니다."
+                                  : "일반 탭에서 클릭 보정을 켜면 바꿀 수 있습니다.")
+        }
+        Section {
+            HStack {
+                Spacer()
+                Button("기본값으로 되돌리기") { settings.thresholds = Settings.defaultThresholds }
+                    .disabled(settings.thresholds == Settings.defaultThresholds)
             }
         }
     }
@@ -257,7 +318,7 @@ private struct SystemTab: View {
                             .foregroundStyle(status.active ? .green : .orange)
                     }
                 }
-                Note("클릭을 바로잡고 휠 방향을 바꾸는 데 필요합니다. 허용하면 몇 초 안에 자동으로 시작합니다.")
+                Note("클릭을 바로잡고 스크롤 방향을 바꾸는 데 필요합니다. 허용하면 몇 초 안에 자동으로 시작합니다.")
             }
             Section("시스템") {
                 LabeledContent("로그인 항목") { Button("설정 열기") { SMAppService.openSystemSettingsLoginItems() } }

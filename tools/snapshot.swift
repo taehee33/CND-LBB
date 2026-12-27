@@ -1,8 +1,10 @@
 // 화면 확인용: 설정·로그·업데이트 창을 예시 데이터로 그려 PNG로 저장
-// swiftc -parse-as-library Sources/MouseApp/{AppInfo,ClickFilter,LogStore,Settings,Wheel,Views,Updater}.swift tools/snapshot.swift -o build/snap && build/snap <폴더>
+// swift build && B=$(swift build --show-bin-path) && swiftc -parse-as-library -I $B $B/BatteryCore.o \
+//   $(ls Sources/MouseApp/*.swift | grep -v main.swift) tools/snapshot.swift -o build/snap && build/snap <폴더>
+import BatteryCore
 import SwiftUI
 import ServiceManagement
-@main struct Snapshot {
+@main struct SnapshotTool {
     @MainActor static func main() async throws {
         let out = URL(fileURLWithPath: CommandLine.arguments[1])
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("cnd-snap-\(getpid())")
@@ -35,11 +37,19 @@ import ServiceManagement
         settings.mice = [Mouse(id: "046d:c54d", product: "USB Receiver", name: "DEX2", reverseVertical: true), Mouse(id: "046d:b034", product: "MX Master 3S")]
         status.lastWheel = "046d:c54d"
         status.active = true; status.corrected = 15; status.missed = 3
-        let w = makeSettingsWindow(settings: settings, status: status, log: log, agent: .mainApp, openLog: {})
-        for i in 0..<5 {
+        let battery = BatteryModel(defaults: d, saved: Snapshot(devices: [
+            Device(id: "1133-16568", name: "PRO X SUPERLIGHT 2 DEX", kind: .mouse, percent: 82, connection: "LIGHTSPEED", hoursLeft: 60, source: .ghub, location: WheelSource.location(vendor: 0x46d, product: 0xc54d)),
+            Device(id: "1133-45108", name: "MX Master 3S", kind: .mouse, percent: 41, connection: "블루투스", source: .macOS),
+            Device(id: "1133-45928", name: "G715", kind: .keyboard, percent: 22, connection: "블루투스", source: .macOS),
+        ], lowThreshold: 25, updatedAt: .now))
+        let w = makeSettingsWindow(settings: settings, status: status, battery: battery, log: log, agent: .mainApp, openLog: {})
+        for i in 0..<6 {
             (w.contentViewController as! NSTabViewController).selectedTabViewItemIndex = i
             snap(w, "tab\(i).png")
         }
+        snap(NSWindow(contentViewController: NSHostingController(rootView: VStack(alignment: .leading) {
+            BarRoot(battery: battery, settings: settings, status: status); MenuBatteries(battery: battery)
+        })), "menu.png")
         let l = NSWindow(contentViewController: NSHostingController(rootView: LogView(settings: settings, log: log)))
         l.title = "\(AppInfo.name) 로그"
         l.setContentSize(NSSize(width: 640, height: 420))

@@ -1,6 +1,9 @@
+import BatteryCore
 import Cocoa
+import Combine
 import ServiceManagement
 import SwiftUI
+import UserNotifications
 
 let agentLabel = AppInfo.id + ".agent"
 let agent = SMAppService.agent(plistName: agentLabel + ".plist")
@@ -33,24 +36,35 @@ if ProcessInfo.processInfo.environment["XPC_SERVICE_NAME"] != agentLabel {
     if agent.status == .requiresApproval { SMAppService.openSystemSettingsLoginItems() }
     // 등록이 안 되면 자동 재실행 없이 이 프로세스로 동작한다.
 }
-SettingsImport.runOnce(into: .standard, from: UserDefaults.standard.persistentDomain(forName: SettingsImport.source))
+SettingsImport.clickNoDrag.runOnce(into: .standard)
+SettingsImport.lowbluebattery.runOnce(into: .standard)
 let settings = Settings(defaults: .standard)
 if !LoginLaunch.shouldRun(.standard, launchAtLogin: settings.launchAtLogin) { exit(0) }
 
-final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWindowDelegate {
+/// 클릭을 메뉴 막대 버튼으로 넘기기 위해 마우스 이벤트를 받지 않는다.
+private final class PassthroughHostingView<Content: View>: NSHostingView<Content> {
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+}
+
+@MainActor
+final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWindowDelegate, UNUserNotificationCenterDelegate {
     private let defaults = UserDefaults.standard
     private let status = Status()
     private let log = LogStore(directory: AppInfo.supportDirectory.appendingPathComponent("Logs"))
     private let tap = EventTap()
+    private let battery = BatteryModel(defaults: .standard)
+    private var label: NSView?
+    private var changes: Set<AnyCancellable> = []
     private var item: NSStatusItem!
     private var timer: Timer?
     private var windows: [String: NSWindow] = [:]
 
     func applicationDidFinishLaunching(_ n: Notification) {
         NSApp.mainMenu = makeMainMenu()
-        item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+        item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         item.menu = NSMenu()
         item.menu?.delegate = self
+        setUpLabel()
         tap.onResult = { [weak self] button, outcome in
             guard let self else { return }
             self.rollover()
@@ -73,9 +87,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         }
         refresh()
         // 권한 변화와 잠자기 뒤 풀린 탭을 확인
-        timer = Timer(timeInterval: 3, repeats: true) { [weak self] _ in self?.refresh() }
+        timer = Timer(timeInterval: 3, repeats: true) { [weak self] _ in MainActor.assumeIsolated { self?.refresh() } }
         RunLoop.main.add(timer!, forMode: .common)
-        MainActor.assumeIsolated { Updater.startAutoCheck() }
+        Updater.startAutoCheck()
+        UNUserNotificationCenter.current().delegate = self
+        battery.start()
     }
 
     // Dock 아이콘을 누르거나 앱을 다시 열면 설정 창을 보여 준다.
@@ -90,10 +106,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
 
     private func applySettings() {
         tap.thresholds = settings.enabled ? settings.thresholds : []
-        tap.mice = Dictionary(settings.mice.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })   // 클릭 보정을 꺼도 휠 방향은 유지
+        tap.mice = Dictionary(settings.mice.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })   // 클릭 보정을 꺼도 스크롤 방향은 유지
         log.prune(keep: settings.retentionDays)
         DockIcon.apply(settings.showInDock ? .regular : .accessory, windows: Array(windows.values))
-        updateIcon()
     }
 
     private func refresh() {
@@ -103,15 +118,29 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         guard on != status.active else { return }
         status.active = on
         defaults.set(on, forKey: "active")
-        updateIcon()
     }
 
-    private func updateIcon() {
-        let name = !status.active ? "exclamationmark.triangle" : (settings.enabled ? "cursorarrow.click" : "cursorarrow")
-        let image = NSImage(systemSymbolName: name, accessibilityDescription: "\(AppInfo.name): \(statusText)")
-        image?.isTemplate = true
-        item.button?.image = image
-        item.button?.toolTip = "\(AppInfo.name): \(statusText)"
+    private func setUpLabel() {
+        guard let button = item.button else { return }
+        let view = PassthroughHostingView(rootView: BarRoot(battery: battery, settings: settings, status: status))
+        button.addSubview(view)
+        label = view
+        // 값이 바뀐 뒤의 크기를 재야 하므로 다음 실행 루프에서 배치한다.
+        Publishers.Merge3(battery.objectWillChange, settings.objectWillChange, status.objectWillChange)
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in self?.layoutLabel() }
+            .store(in: &changes)
+        layoutLabel()
+    }
+
+    private func layoutLabel() {
+        guard let button = item.button, let label else { return }
+        let width = label.fittingSize.width
+        if item.length != width { item.length = width }
+        label.frame = NSRect(x: 0, y: 0, width: width, height: button.bounds.height)
+        let summary = "\(AppInfo.name): \(statusText)\n" + BarLabel.summary(battery.snapshot)
+        button.toolTip = summary
+        button.setAccessibilityLabel(summary)
     }
 
     private var statusText: String {
@@ -140,7 +169,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
 
     func menuNeedsUpdate(_ menu: NSMenu) {
         rollover()
+        Task { await battery.refresh() }
         menu.removeAllItems()
+        let list = NSHostingView(rootView: MenuBatteries(battery: battery))
+        list.frame.size = list.fittingSize
+        let batteries = NSMenuItem()
+        batteries.view = list
+        menu.addItem(batteries)
+        menu.addItem(.separator())
         func info(_ s: String) { let i = NSMenuItem(title: s, action: nil, keyEquivalent: ""); i.isEnabled = false; menu.addItem(i) }
         let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "?"
         info("\(AppInfo.name) \(version)")
@@ -160,14 +196,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
             let row = NSMenuItem(title: "\(name): " + (px == 0 ? "보정 안 함 · 로그 안 남김" : "\(px)px"), action: nil, keyEquivalent: "")
             row.submenu = choices; sub.addItem(row)
         }
-        let parent = NSMenuItem(title: "보정 기준", action: nil, keyEquivalent: "")
+        let parent = NSMenuItem(title: settings.mice.contains { $0.thresholds != nil } ? "보정 기준 (공통)" : "보정 기준", action: nil, keyEquivalent: "")
         parent.submenu = sub; menu.addItem(parent)
         menu.addItem(.separator())
         add("로그 보기…", #selector(openLog), to: menu)
         add("설정…", #selector(openSettings), to: menu, key: ",")
         if Updater.isAvailable { add("업데이트 확인…", #selector(checkUpdates), to: menu) }
         menu.addItem(.separator())
-        add(settings.launchAtLogin ? "종료 (다음 로그인 때 다시 켜짐)" : "종료", #selector(quit), to: menu)
+        add(LoginLaunch.quitTitle(launchAtLogin: settings.launchAtLogin, registered: agent.status == .enabled), #selector(quit), to: menu)
     }
 
     // Dock에 표시할 때 화면 위 메뉴 막대에 나오는 메뉴
@@ -198,12 +234,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     }
     func windowWillClose(_ n: Notification) {
         guard let w = n.object as? NSWindow else { return }
+        w.makeFirstResponder(nil)                     // 입력하던 숫자를 확정한다
+        TintPanel.shared.close()
         windows = windows.filter { $0.value !== w }   // 닫힌 창의 새로 고침 타이머까지 정리
     }
 
     @objc private func openSettings() {
         show("settings") {
-            makeSettingsWindow(settings: settings, status: status, log: log, agent: agent) { [weak self] in self?.openLog() }
+            makeSettingsWindow(settings: settings, status: status, battery: battery, log: log, agent: agent) { [weak self] in self?.openLog() }
         }
     }
     @objc private func openLog() {
@@ -215,17 +253,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
             return w
         }
     }
-    @objc private func checkUpdates() { MainActor.assumeIsolated { Updater.checkNow() } }
+    @objc private func checkUpdates() { Updater.checkNow() }
     @objc private func toggle() { settings.enabled.toggle() }
     @objc private func pick(_ s: NSMenuItem) { settings.thresholds[s.tag / 100] = s.tag % 100 }
     @objc private func openPrivacy() {
         openAccessibilitySettings()
     }
     @objc private func quit() { NSApp.terminate(nil) }
+
+    /// 앱이 앞에 있을 때도 배터리 알림을 보여 준다.
+    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter,
+                                            willPresent notification: UNNotification) async -> UNNotificationPresentationOptions {
+        [.banner, .sound]
+    }
 }
 
 let app = NSApplication.shared
-let delegate = AppDelegate()
+let delegate = MainActor.assumeIsolated { AppDelegate() }
 app.delegate = delegate
 app.setActivationPolicy(.accessory)
 app.run()

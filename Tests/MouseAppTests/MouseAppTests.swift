@@ -1,3 +1,4 @@
+import BatteryCore
 import XCTest
 import CoreGraphics
 @testable import MouseApp
@@ -74,9 +75,11 @@ final class MouseAppTests: XCTestCase {
     func testWheelDevice() throws {
         let dex = WheelSource.mouse(vendor: 0x46d, product: 0xc54d, name: "USB Receiver", acceleration: "HIDMouseAcceleration")
         check(dex == Mouse(id: "046d:c54d", product: "USB Receiver"), "수신기로 연결한 마우스는 등록하고 방향은 그대로")
-        check(WheelSource.mouse(vendor: 0x4c, product: 0x324, name: "태희의 Magic Trackpad", acceleration: nil) == nil, "이름으로 트랙패드 제외")
-        check(WheelSource.mouse(vendor: 0x4c, product: 0x324, name: "내 패드", acceleration: "HIDTrackpadAcceleration") == nil, "이름을 바꾼 트랙패드도 제외")
-        check(WheelSource.mouse(vendor: 0, product: 0, name: "Apple Internal Keyboard / Trackpad", acceleration: nil) == nil, "내장 기기 제외")
+        check(WheelSource.mouse(vendor: 0x4c, product: 0x324, name: "태희의 Magic Trackpad", acceleration: nil)
+              == Mouse(id: "004c:0324", product: "태희의 Magic Trackpad", trackpad: true), "이름으로 트랙패드 구분")
+        check(WheelSource.mouse(vendor: 0x4c, product: 0x324, name: "내 패드", acceleration: "HIDTrackpadAcceleration")?.isTrackpad == true, "이름을 바꾼 트랙패드도 구분")
+        check(WheelSource.mouse(vendor: 0, product: 0, name: "Apple Internal Keyboard / Trackpad", acceleration: "HIDTrackpadAcceleration") == .builtInTrackpad, "내장 트랙패드 등록")
+        check(WheelSource.mouse(vendor: 0, product: 0, name: "Apple Internal Keyboard", acceleration: nil) == nil, "그 밖의 내장 기기 제외")
     }
 
     func testMice() throws {
@@ -90,10 +93,80 @@ final class MouseAppTests: XCTestCase {
         st.rename("a", to: "  DEX2 ")
         st.register(Mouse(id: "a", product: "USB Receiver"))
         let saved = Settings(defaults: ud).mice
-        check(saved.count == 2 && saved[0].displayName == "DEX2" && saved[0].reverseVertical && !saved[0].reverseHorizontal, "다시 굴려도 이름과 방향이 유지되고 저장됨")
+        check(saved.count == 2 && saved[0].displayName(nil) == "DEX2" && saved[0].reverseVertical && !saved[0].reverseHorizontal, "다시 굴려도 이름과 방향이 유지되고 저장됨")
         check(!saved[1].reverseVertical, "다른 마우스에는 영향 없음")
         st.rename("a", to: " ")
-        check(st.mice[0].displayName == "USB Receiver", "이름을 비우면 원래 이름")
+        check(st.mice[0].displayName(nil) == "USB Receiver", "이름을 비우면 원래 이름")
+    }
+
+    func testOwnThresholds() throws {
+        let common = [3, 3, 0, 0, 0, 3]
+        var dex = Mouse(id: "a", product: "DEX")
+        func t(_ slot: Int, _ m: Mouse?, _ c: [Int]) -> Int { Mouse.threshold(slot: slot, common: c, mouse: m) }
+        check(t(0, dex, common) == 3 && t(0, nil, common) == 3, "따로 정하지 않았거나 모르는 기기는 공통 기준")
+        dex.thresholds = [6, 0, 2, 0, 0, 3]
+        check(t(0, dex, common) == 6 && t(1, dex, common) == 0 && t(2, dex, common) == 2, "따로 정한 마우스는 자기 기준")
+        check(t(0, Mouse(id: "b", product: "MX"), common) == 3, "다른 마우스에는 영향 없음")
+        check(t(0, dex, []) == 0, "클릭 보정을 끄면 따로 정한 기준도 꺼짐")
+        dex.thresholds = [6]
+        check(t(5, dex, common) == 3, "개수가 맞지 않으면 공통 기준")
+
+        let saved = Data(#"[{"id":"046d:c54d","product":"USB Receiver","name":"DEX2","reverseVertical":true,"reverseHorizontal":false}]"#.utf8)
+        let old = try JSONDecoder().decode([Mouse].self, from: saved)[0]
+        check(old.reverseVertical && old.name == "DEX2" && !old.isTrackpad && old.thresholds == nil, "이전 버전에서 저장한 목록도 읽음")
+
+        let suite = "mouseapp-own-\(getpid())"
+        let ud = UserDefaults(suiteName: suite)!
+        defer { UserDefaults.standard.removePersistentDomain(forName: suite) }
+        let st = Settings(defaults: ud)
+        st.register(old); st.register(.builtInTrackpad)
+        st.mice[0].thresholds = [6, 3, 0, 0, 0, 3]; st.mice[1].reverseVertical = true
+        let again = Settings(defaults: ud)
+        check(again.mice == st.mice && again.thresholds == common, "마우스별 기준과 트랙패드 방향이 저장되고 공통 기준은 그대로")
+    }
+
+    func testQuitTitle() throws {
+        check(LoginLaunch.quitTitle(launchAtLogin: true, registered: true) == "종료 (다음 로그인 때 다시 켜짐)", "로그인 때 켜지면 안내")
+        for (on, registered) in [(true, false), (false, true), (false, false)] {
+            check(LoginLaunch.quitTitle(launchAtLogin: on, registered: registered) == "종료", "로그인 때 켜지지 않으면 안내 없음")
+        }
+    }
+
+    func testMouseBattery() throws {
+        let dex = Device(id: "1133-16568", name: "PRO X SUPERLIGHT 2 DEX", kind: .mouse, percent: 82, connection: "LIGHTSPEED", location: 0x143000)
+        let s = Snapshot(devices: [dex], lowThreshold: 25, updatedAt: .now)
+        var m = Mouse(id: "046d:c54d", product: "USB Receiver")
+        let found = m.battery(in: s) { v, p in v == 0x46d && p == 0xc54d ? 0x143000 : nil }
+        check(found == dex, "수신기 위치로 배터리를 찾음")
+        check(m.battery(in: s) { _, _ in nil } == nil, "수신기가 빠지면 연결하지 않음")
+        check(m.displayName(found) == "PRO X SUPERLIGHT 2 DEX" && m.displayName(nil) == "USB Receiver", "배터리에서 알아낸 제품 이름 사용")
+        m.name = "DEX2"
+        check(m.displayName(found) == "DEX2", "직접 붙인 이름이 먼저")
+    }
+
+    @MainActor func testBatterySettingsImport() throws {
+        let suite = "mouseapp-battery-\(getpid())"
+        let ud = UserDefaults(suiteName: suite)!
+        defer { UserDefaults.standard.removePersistentDomain(forName: suite) }
+        ud.set(true, forKey: "importedClickNoDrag")   // 이미 쓰던 새 앱에서도 배터리 설정은 따로 복사
+        let look = try JSONEncoder().encode(["1133-16568": DeviceAppearance(tint: .purple)])
+        let old: [String: Any] = ["lowThreshold": 30, "mediumThreshold": 70, "fullThreshold": 95, "barStyle": "icon", "alertsEnabled": false,
+                                  "hiddenDevices": ["k"], "appearances": look, "alertPolicy": Data([1])]
+        SettingsImport.lowbluebattery.runOnce(into: ud, from: old)
+        let dex = Device(id: "1133-16568", name: "DEX", kind: .mouse, percent: 60, connection: "")
+        let key = Device(id: "k", name: "K", kind: .keyboard, percent: 60, connection: "")
+        let m = BatteryModel(defaults: ud, saved: Snapshot(devices: [dex, key], lowThreshold: 1, updatedAt: .now))
+        check(m.lowThreshold == 30 && m.mediumThreshold == 70 && m.fullThreshold == 95 && m.barStyle == .icon && !m.alertsEnabled, "기준과 표시 방식을 복사")
+        check(m.snapshot.devices.map(\.id) == ["1133-16568"] && m.snapshot.devices[0].appearance?.tint == .purple, "숨긴 기기와 아이콘 색을 복사")
+        check(ud.object(forKey: "alertPolicy") == nil, "보낸 알림 기록은 복사하지 않음")
+        check(m.refreshMinutes == 1, "확인 간격은 1분으로 시작")
+        m.refreshMinutes = 15
+        check(BatteryModel(defaults: ud, saved: m.snapshot).refreshMinutes == 15, "확인 간격 저장")
+        ud.set(0, forKey: "refreshMinutes")
+        check(BatteryModel(defaults: ud, saved: m.snapshot).refreshMinutes == 1, "잘못된 간격은 1분으로")
+        ud.set(20, forKey: "lowThreshold")
+        SettingsImport.lowbluebattery.runOnce(into: ud, from: old)
+        check(ud.integer(forKey: "lowThreshold") == 20, "두 번째부터는 복사하지 않음")
     }
 
     func testSettingsImport() throws {
@@ -101,19 +174,19 @@ final class MouseAppTests: XCTestCase {
         let ud = UserDefaults(suiteName: suite)!
         defer { UserDefaults.standard.removePersistentDomain(forName: suite) }
         let old: [String: Any] = ["thresholds": [4, 3, 0, 0, 0, 3], "retentionDays": 90, "showInDock": true, "corrected": 172, "lastSession": "A"]
-        SettingsImport.runOnce(into: ud, from: old)
+        SettingsImport.clickNoDrag.runOnce(into: ud, from: old)
         let st = Settings(defaults: ud)
         check(st.thresholds == [4, 3, 0, 0, 0, 3] && st.showInDock && st.retentionDays == 90, "ClickNoDrag에서 고른 설정을 복사")
         check(st.enabled && st.logging, "ClickNoDrag에 없는 값은 기본값")
         check(ud.object(forKey: "corrected") == nil && ud.object(forKey: "lastSession") == nil, "횟수와 실행 상태는 복사하지 않음")
         st.thresholds[0] = 6
-        SettingsImport.runOnce(into: ud, from: old)
+        SettingsImport.clickNoDrag.runOnce(into: ud, from: old)
         check(Settings(defaults: ud).thresholds[0] == 6, "두 번째부터는 복사하지 않아 새 앱에서 바꾼 값이 유지됨")
 
         let fresh = suite + "-fresh"
         let none = UserDefaults(suiteName: fresh)!
         defer { UserDefaults.standard.removePersistentDomain(forName: fresh) }
-        SettingsImport.runOnce(into: none, from: nil)
+        SettingsImport.clickNoDrag.runOnce(into: none, from: nil)
         check(Settings(defaults: none).thresholds == Settings.defaultThresholds, "ClickNoDrag가 없으면 기본값")
     }
 

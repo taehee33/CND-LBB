@@ -5,7 +5,7 @@ final class Status: ObservableObject {
     @Published var active = false       // 손쉬운 사용 권한이 있고 이벤트 탭이 동작 중
     @Published var corrected = 0        // 오늘 보정한 클릭
     @Published var missed = 0           // 오늘 기준을 넘은 짧은 이동
-    @Published var lastWheel: String?   // 마지막으로 휠을 굴린 마우스(Mouse.id)
+    @Published var lastWheel: String?   // 마지막으로 스크롤한 기기(Mouse.id)
 }
 
 final class Settings: ObservableObject {
@@ -21,7 +21,7 @@ final class Settings: ObservableObject {
 
     @Published var enabled: Bool { didSet { save(enabled, "enabled") } }
     @Published var thresholds: [Int] { didSet { save(thresholds, "thresholds") } }
-    /// 휠을 굴려 등록한 마우스
+    /// 스크롤해서 등록한 마우스와 트랙패드
     @Published var mice: [Mouse] { didSet { save(try? JSONEncoder().encode(mice), "mice") } }
     @Published var logging: Bool { didSet { save(logging, "logging") } }
     @Published var retentionDays: Int { didSet { save(retentionDays, "retentionDays") } }
@@ -45,7 +45,7 @@ final class Settings: ObservableObject {
     }
     private func save(_ value: Any?, _ key: String) { defaults.set(value, forKey: key); onChange?() }
 
-    /// 처음 굴린 마우스만 추가한다. 방향은 시스템 설정대로 시작한다.
+    /// 처음 스크롤한 기기만 추가한다. 방향은 시스템 설정대로 시작한다.
     func register(_ mouse: Mouse) {
         if !mice.contains(where: { $0.id == mouse.id }) { mice.append(mouse) }
     }
@@ -62,7 +62,9 @@ final class Settings: ObservableObject {
         if !logging { return "로그 기록이 꺼져 있어 새 클릭이 남지 않습니다." }
         if !enabled { return "클릭 보정이 꺼져 있어 새 클릭이 로그에 남지 않습니다." }
         let off = zip(Self.buttonNames, thresholds).filter { $0.1 == 0 }.map(\.0)
-        return off.isEmpty ? nil : "로그에 남지 않는 버튼: \(off.joined(separator: ", ")) (보정 안 함으로 설정됨)"
+        var notes = off.isEmpty ? [] : ["로그에 남지 않는 버튼: \(off.joined(separator: ", ")) (보정 안 함으로 설정됨)"]
+        if mice.contains(where: { $0.thresholds != nil }) { notes.append("기준을 따로 정한 마우스는 그 마우스의 기준을 따릅니다.") }
+        return notes.isEmpty ? nil : notes.joined(separator: " ")
     }
     static func retentionName(_ days: Int) -> String {
         switch days { case 0: "계속 보관"; case 365: "1년"; default: "\(days)일" }

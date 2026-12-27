@@ -1,20 +1,42 @@
+import BatteryCore
 import CoreGraphics
 import Foundation
 import IOKit
 
-/// 휠을 굴려 등록한 마우스와 그 마우스의 휠 방향
+/// 스크롤해서 등록한 마우스나 트랙패드와 그 기기의 설정
 struct Mouse: Codable, Identifiable, Equatable {
-    let id: String              // "제조사:제품" (예: 046d:c54d). 다시 연결해도 같다
+    let id: String              // "제조사:제품" (예: 046d:c54d)이나 내장 트랙패드. 다시 연결해도 같다
     let product: String         // macOS가 알려 주는 이름
     var name = ""               // 직접 붙인 이름. 비어 있으면 product를 쓴다
     var reverseVertical = false
     var reverseHorizontal = false
+    // 나중에 추가한 값은 이전에 저장한 목록도 읽을 수 있게 옵셔널로 둔다
+    var trackpad: Bool?         // 트랙패드면 true
+    var thresholds: [Int]?      // 이 마우스만의 버튼별 클릭 보정 기준. nil이면 공통 기준
 
-    var displayName: String { name.isEmpty ? product : name }
+    static let builtInTrackpad = Mouse(id: "builtin-trackpad", product: "내장 트랙패드", trackpad: true)
+    var isTrackpad: Bool { trackpad == true }
+
+    /// 이 마우스에서 누른 버튼에 쓸 기준. 공통 기준이 비어 있으면 클릭 보정이 꺼진 것이다.
+    static func threshold(slot: Int, common: [Int], mouse: Mouse?) -> Int {
+        guard !common.isEmpty else { return 0 }
+        let own = mouse?.thresholds
+        return own?.count == common.count ? own![slot] : common[slot]
+    }
+
+    /// 직접 붙인 이름, 배터리에서 알아낸 제품 이름, macOS가 알려 준 이름 순서로 쓴다.
+    func displayName(_ battery: Device?) -> String { name.isEmpty ? battery?.name ?? product : name }
+
+    /// 이 마우스의 배터리. 휠을 굴리지 않아도 지금 꽂힌 위치로 찾는다.
+    func battery(in snapshot: Snapshot, location: (Int, Int) -> Int? = WheelSource.location) -> Device? {
+        let ids = id.split(separator: ":").compactMap { Int($0, radix: 16) }
+        guard ids.count == 2 else { return nil }
+        return snapshot.pointer(isTrackpad ? .trackpad : .mouse, vendor: ids[0], product: ids[1], location: location(ids[0], ids[1]))
+    }
 }
 
-/// 스크롤 이벤트를 보낸 기기를 찾는다.
-/// 공개 API로는 알 수 없어 비공개 함수 두 개를 실행 중에 찾아 쓰고, 없으면 휠 기능만 꺼진다.
+/// 스크롤이나 클릭을 보낸 기기를 찾는다.
+/// 공개 API로는 알 수 없어 비공개 함수 두 개를 실행 중에 찾아 쓰고, 없으면 기기별 설정만 꺼진다.
 enum WheelSource {
     private typealias CopyHIDEvent = @convention(c) (CGEvent) -> Unmanaged<AnyObject>?
     private typealias GetSenderID = @convention(c) (AnyObject) -> UInt64
@@ -36,7 +58,7 @@ enum WheelSource {
         return id
     }
 
-    /// 트랙패드이거나 어떤 기기인지 알 수 없으면 nil
+    /// 어떤 기기인지 알 수 없으면 nil
     static func mouse(senderID: UInt64) -> Mouse? {
         let service = IOServiceGetMatchingService(kIOMainPortDefault, IORegistryEntryIDMatching(senderID))
         guard service != 0 else { return nil }
@@ -50,10 +72,22 @@ enum WheelSource {
     }
 
     static func mouse(vendor: Int?, product: Int?, name: String?, acceleration: String?) -> Mouse? {
-        guard let vendor, let product, vendor != 0 else { return nil }   // 0은 맥에 내장된 기기
-        let name = name ?? "마우스"
-        if acceleration == "HIDTrackpadAcceleration" || name.localizedCaseInsensitiveContains("trackpad") { return nil }
-        return Mouse(id: String(format: "%04x:%04x", vendor, product), product: name)
+        guard let vendor, let product else { return nil }
+        let trackpad = acceleration == "HIDTrackpadAcceleration" || name?.localizedCaseInsensitiveContains("trackpad") == true
+        if vendor == 0 { return trackpad ? .builtInTrackpad : nil }      // 0은 맥에 내장된 기기
+        return Mouse(id: String(format: "%04x:%04x", vendor, product), product: name ?? (trackpad ? "트랙패드" : "마우스"),
+                     trackpad: trackpad ? true : nil)
+    }
+
+    /// 연결된 기기가 꽂힌 USB 위치
+    static func location(vendor: Int, product: Int) -> Int? {
+        guard let match = IOServiceMatching("IOHIDDevice") as NSMutableDictionary? else { return nil }
+        match["VendorID"] = vendor
+        match["ProductID"] = product
+        let service = IOServiceGetMatchingService(kIOMainPortDefault, match)
+        guard service != 0 else { return nil }
+        defer { IOObjectRelease(service) }
+        return IORegistryEntryCreateCFProperty(service, "LocationID" as CFString, kCFAllocatorDefault, 0)?.takeRetainedValue() as? Int
     }
 
     // MARK: 방향 뒤집기 (LinearMouse의 ScrollWheelEventView 방식을 참고. Resources/ThirdPartyNotices.txt)

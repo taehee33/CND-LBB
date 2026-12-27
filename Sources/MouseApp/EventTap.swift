@@ -1,29 +1,29 @@
 import Cocoa
 
-/// 마우스 버튼과 스크롤 이벤트를 가로채 클릭 보정과 마우스별 휠 방향을 적용한다. 전용 스레드에서 돌아 메뉴·UI가 클릭을 늦추지 않는다.
+/// 마우스 버튼과 스크롤 이벤트를 가로채 클릭 보정과 기기별 스크롤 방향을 적용한다. 전용 스레드에서 돌아 메뉴·UI가 클릭을 늦추지 않는다.
 final class EventTap {
     private let lock = NSLock()
     private var _thresholds: [Int] = []
-    /// 버튼별 기준(Settings.slot 순서). 비어 있으면 보정 꺼짐
+    /// 버튼별 공통 기준(Settings.slot 순서). 비어 있으면 보정 꺼짐
     var thresholds: [Int] {
         get { lock.withLock { _thresholds } }
         set { lock.withLock { _thresholds = newValue } }
     }
     private var _mice: [String: Mouse] = [:]
-    /// 등록된 마우스(Mouse.id → 휠 방향)
+    /// 등록된 기기(Mouse.id → 스크롤 방향, 따로 정한 클릭 기준)
     var mice: [String: Mouse] {
         get { lock.withLock { _mice } }
         set { lock.withLock { _mice = newValue } }
     }
     var onResult: ((Int64, ClickFilter.Outcome) -> Void)?   // 메인 스레드에서 호출
-    var onWheel: ((Mouse) -> Void)?                         // 굴린 마우스가 바뀔 때만 메인 스레드에서 호출
+    var onWheel: ((Mouse) -> Void)?                         // 스크롤한 기기가 바뀔 때만 메인 스레드에서 호출
 
     private var port: CFMachPort?
     private var source: CFRunLoopSource?
     private var runLoop: CFRunLoop?
     // 아래는 탭 스레드에서만 사용
     private var filter = ClickFilter()
-    private var senders: [UInt64: Mouse?] = [:]       // 기기 조회 결과. 트랙패드는 nil로 기억한다
+    private var senders: [UInt64: Mouse?] = [:]       // 기기 조회 결과. 알 수 없는 기기는 nil로 기억한다
     private var lastWheel: String?
 
     var isActive: Bool { port.map { CGEvent.tapIsEnabled(tap: $0) } ?? false }
@@ -71,9 +71,19 @@ final class EventTap {
         self.port = nil; source = nil; runLoop = nil
     }
 
-    private func threshold(for button: Int64) -> Double {
-        let list = thresholds
-        return list.isEmpty ? 0 : Double(list[Settings.slot(button)])
+    private func threshold(for button: Int64, _ event: CGEvent) -> Double {
+        let common = thresholds
+        guard !common.isEmpty else { return 0 }
+        let mouse = device(of: event).flatMap { mice[$0.id] }
+        return Double(Mouse.threshold(slot: Settings.slot(button), common: common, mouse: mouse))
+    }
+
+    private func device(of event: CGEvent) -> Mouse? {
+        guard let sender = WheelSource.senderID(of: event) else { return nil }
+        if let known = senders[sender] { return known }
+        let found = WheelSource.mouse(senderID: sender)
+        senders[sender] = .some(found)
+        return found
     }
 
     private func handle(_ type: CGEventType, _ event: CGEvent) -> Unmanaged<CGEvent>? {
@@ -85,7 +95,7 @@ final class EventTap {
             filter.reset()
             if let port { CGEvent.tapEnable(tap: port, enable: true) }
         case .leftMouseDown, .rightMouseDown, .otherMouseDown:
-            filter.down(button: button, at: event.location, time: now, threshold: threshold(for: button))
+            filter.down(button: button, at: event.location, time: now, threshold: threshold(for: button, event))
         case .leftMouseDragged, .rightMouseDragged, .otherMouseDragged:
             if filter.shouldDropDrag(button: button, at: event.location) { return nil }
         case .leftMouseUp, .rightMouseUp, .otherMouseUp:
@@ -99,13 +109,7 @@ final class EventTap {
     }
 
     private func wheel(_ event: CGEvent) {
-        guard let sender = WheelSource.senderID(of: event) else { return }
-        let found: Mouse?
-        if let known = senders[sender] { found = known } else {
-            found = WheelSource.mouse(senderID: sender)
-            senders[sender] = .some(found)
-        }
-        guard let found else { return }
+        guard let found = device(of: event) else { return }
         if let saved = mice[found.id], saved.reverseVertical || saved.reverseHorizontal {
             WheelSource.reverse(event, vertical: saved.reverseVertical, horizontal: saved.reverseHorizontal)
         }
