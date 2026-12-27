@@ -1,5 +1,5 @@
 // 화면 확인용: 설정·로그·업데이트 창을 예시 데이터로 그려 PNG로 저장
-// swiftc -parse-as-library Sources/{ClickFilter,LogStore,Settings,Views,Updater}.swift tools/snapshot.swift -o build/snap && build/snap <폴더>
+// swiftc -parse-as-library Sources/ClickNoDrag/{ClickFilter,LogStore,Settings,Views,Updater}.swift tools/snapshot.swift -o build/snap && build/snap <폴더>
 import SwiftUI
 import ServiceManagement
 @main struct Snapshot {
