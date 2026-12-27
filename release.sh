@@ -6,11 +6,11 @@ set -euo pipefail
 cd "$(dirname "$0")"
 RELEASE=1 ./build.sh
 V=$(plutil -extract CFBundleShortVersionString raw Resources/Info.plist)
-DMG="build/ClickNoDrag-$V.dmg"
+DMG="build/CND+LBB-$V.dmg"
 STAGE=$(mktemp -d); trap 'rm -rf "$STAGE"' EXIT
-ditto build/ClickNoDrag.app "$STAGE/ClickNoDrag.app"
+ditto build/CND+LBB.app "$STAGE/CND+LBB.app"
 ln -s /Applications "$STAGE/Applications"
-hdiutil create -volname "ClickNoDrag $V" -srcfolder "$STAGE" -ov -format UDZO "$DMG" >/dev/null
+hdiutil create -volname "CND+LBB $V" -srcfolder "$STAGE" -ov -format UDZO "$DMG" >/dev/null
 codesign --force --timestamp -s "${SIGN_ID:-Developer ID Application}" "$DMG"
 xcrun notarytool submit "$DMG" --keychain-profile "${NOTARY_PROFILE:-MissionGroup}" --wait
 xcrun stapler staple "$DMG"

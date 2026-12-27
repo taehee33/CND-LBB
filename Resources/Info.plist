@@ -1,12 +1,12 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
-<key>CFBundleIdentifier</key><string>com.hantaehee.clicknodrag</string>
-<key>CFBundleName</key><string>ClickNoDrag</string>
-<key>CFBundleExecutable</key><string>ClickNoDrag</string>
+<key>CFBundleIdentifier</key><string>com.hantaehee.mouse</string>
+<key>CFBundleName</key><string>CND+LBB</string>
+<key>CFBundleExecutable</key><string>MouseApp</string>
 <key>CFBundlePackageType</key><string>APPL</string>
-<key>CFBundleShortVersionString</key><string>1.9</string>
-<key>CFBundleVersion</key><string>10</string>
+<key>CFBundleShortVersionString</key><string>0.1</string>
+<key>CFBundleVersion</key><string>1</string>
 <key>CFBundleIconFile</key><string>AppIcon</string>
 <key>CFBundleDevelopmentRegion</key><string>ko</string>
 <key>LSMinimumSystemVersion</key><string>14.0</string>

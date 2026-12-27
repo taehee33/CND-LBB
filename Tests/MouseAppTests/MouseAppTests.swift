@@ -1,8 +1,8 @@
 import XCTest
 import CoreGraphics
-@testable import ClickNoDrag
+@testable import MouseApp
 
-final class ClickNoDragTests: XCTestCase {
+final class MouseAppTests: XCTestCase {
     private let o = CGPoint(x: 100, y: 100)
     private func at(_ dx: Double) -> CGPoint { CGPoint(x: 100 + dx, y: 100) }
     private func check(_ ok: Bool, _ name: String, line: UInt = #line) { XCTAssertTrue(ok, name, line: line) }
@@ -36,7 +36,7 @@ final class ClickNoDragTests: XCTestCase {
     }
 
     func testButtonThresholds() throws {
-        let suite = "clicknodrag-test-\(getpid())"
+        let suite = "mouseapp-test-\(getpid())"
         let ud = UserDefaults(suiteName: suite)!
         defer { UserDefaults.standard.removePersistentDomain(forName: suite) }
         let st = Settings(defaults: ud)
@@ -48,8 +48,29 @@ final class ClickNoDragTests: XCTestCase {
         check(Settings.slot(0) == 0 && Settings.slot(4) == 4 && Settings.slot(9) == 5, "5번부터는 그 밖의 버튼")
     }
 
+    func testSettingsImport() throws {
+        let suite = "mouseapp-import-\(getpid())"
+        let ud = UserDefaults(suiteName: suite)!
+        defer { UserDefaults.standard.removePersistentDomain(forName: suite) }
+        let old: [String: Any] = ["thresholds": [4, 3, 0, 0, 0, 3], "retentionDays": 90, "showInDock": true, "corrected": 172, "lastSession": "A"]
+        SettingsImport.runOnce(into: ud, from: old)
+        let st = Settings(defaults: ud)
+        check(st.thresholds == [4, 3, 0, 0, 0, 3] && st.showInDock && st.retentionDays == 90, "ClickNoDrag에서 고른 설정을 복사")
+        check(st.enabled && st.logging, "ClickNoDrag에 없는 값은 기본값")
+        check(ud.object(forKey: "corrected") == nil && ud.object(forKey: "lastSession") == nil, "횟수와 실행 상태는 복사하지 않음")
+        st.thresholds[0] = 6
+        SettingsImport.runOnce(into: ud, from: old)
+        check(Settings(defaults: ud).thresholds[0] == 6, "두 번째부터는 복사하지 않아 새 앱에서 바꾼 값이 유지됨")
+
+        let fresh = suite + "-fresh"
+        let none = UserDefaults(suiteName: fresh)!
+        defer { UserDefaults.standard.removePersistentDomain(forName: fresh) }
+        SettingsImport.runOnce(into: none, from: nil)
+        check(Settings(defaults: none).thresholds == Settings.defaultThresholds, "ClickNoDrag가 없으면 기본값")
+    }
+
     func testLaunchAtLogin() throws {
-        let suite = "clicknodrag-test-\(getpid())"
+        let suite = "mouseapp-test-\(getpid())"
         let ud = UserDefaults(suiteName: suite)!
         defer { UserDefaults.standard.removePersistentDomain(forName: suite) }
         let later = Date().addingTimeInterval(3600)
@@ -72,7 +93,7 @@ final class ClickNoDragTests: XCTestCase {
     }
 
     func testLog() throws {
-        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("clicknodrag-test-\(UUID().uuidString)")
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("mouseapp-test-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: dir) }
         let log = LogStore(directory: dir)
         let now = Date()

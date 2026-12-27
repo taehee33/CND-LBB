@@ -61,7 +61,7 @@ final class LogStore {
             try handle?.write(contentsOf: Data(e.line.utf8))
         } catch {
             handle = nil
-            NSLog("ClickNoDrag log: \(error)")
+            NSLog("\(AppInfo.name) log: \(error)")
         }
     }
 

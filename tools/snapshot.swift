@@ -1,5 +1,5 @@
 // 화면 확인용: 설정·로그·업데이트 창을 예시 데이터로 그려 PNG로 저장
-// swiftc -parse-as-library Sources/ClickNoDrag/{ClickFilter,LogStore,Settings,Views,Updater}.swift tools/snapshot.swift -o build/snap && build/snap <폴더>
+// swiftc -parse-as-library Sources/MouseApp/{AppInfo,ClickFilter,LogStore,Settings,Views,Updater}.swift tools/snapshot.swift -o build/snap && build/snap <폴더>
 import SwiftUI
 import ServiceManagement
 @main struct Snapshot {
@@ -39,13 +39,12 @@ import ServiceManagement
             snap(w, "tab\(i).png")
         }
         let l = NSWindow(contentViewController: NSHostingController(rootView: LogView(settings: settings, log: log)))
-        l.title = "ClickNoDrag 로그"
+        l.title = "\(AppInfo.name) 로그"
         l.setContentSize(NSSize(width: 640, height: 420))
         snap(l, "log.png")
         // 실제 GitHub 응답 확인
         let sample = try await Updater.fetchLatest(repo: "taehee33/MissionGroup")
         print("MissionGroup 최신:", sample?.version ?? "없음")
-        print("ClickNoDrag 최신:", try await Updater.fetchLatest()?.version ?? "없음")
         let a = Updater.updateAlert(sample!); a.layout()
         snap(a.window, "update.png")
         try? FileManager.default.removeItem(at: dir)

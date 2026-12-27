@@ -4,7 +4,9 @@ import AppKit
 /// 새 버전이 있으면 알림 창에서 릴리스 페이지를 연다. 앱이 직접 내려받거나 설치하지는 않는다.
 @MainActor
 enum Updater {
-    nonisolated static let repo = "taehee33/ClickNoDrag"
+    /// 새 앱의 GitHub 저장소("사용자/저장소"). 비어 있으면 업데이트 확인을 하지 않고 화면에서도 숨긴다.
+    nonisolated static let repo = ""
+    nonisolated static var isAvailable: Bool { !repo.isEmpty }
     nonisolated static let repoURL = URL(string: "https://github.com/\(repo)")!
     nonisolated static let releasesURL = URL(string: "https://github.com/\(repo)/releases/latest")!
 
@@ -29,9 +31,9 @@ enum Updater {
 
     /// 한 시간마다, 그리고 잠자기에서 깨어날 때 하루가 지났는지 본다 (실제 요청은 하루 한 번).
     static func startAutoCheck() {
-        guard scheduler == nil else { return }
+        guard isAvailable, scheduler == nil else { return }
         checkInBackgroundIfDue()
-        let s = NSBackgroundActivityScheduler(identifier: "com.hantaehee.clicknodrag.updateCheck")
+        let s = NSBackgroundActivityScheduler(identifier: AppInfo.id + ".updateCheck")
         s.repeats = true
         s.interval = 3600
         s.tolerance = 900
@@ -79,7 +81,7 @@ enum Updater {
                 return
             }
             guard !latest.draft, !latest.prerelease, isNewer(latest.version, than: currentVersion) else {
-                if userWaiting { await alert("최신 버전입니다", "ClickNoDrag \(currentVersion)이 가장 최신 버전입니다.") }
+                if userWaiting { await alert("최신 버전입니다", "\(AppInfo.name) \(currentVersion)이 가장 최신 버전입니다.") }
                 return
             }
             while NSApp.modalWindow != nil { try await Task.sleep(for: .milliseconds(500)) }
@@ -101,7 +103,7 @@ enum Updater {
     static func fetchLatest(repo: String = Updater.repo) async throws -> Release? {
         var req = URLRequest(url: URL(string: "https://api.github.com/repos/\(repo)/releases/latest")!)
         req.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
-        req.setValue("ClickNoDrag/\(currentVersion)", forHTTPHeaderField: "User-Agent")
+        req.setValue("\(AppInfo.id)/\(currentVersion)", forHTTPHeaderField: "User-Agent")
         req.cachePolicy = .reloadIgnoringLocalCacheData
         req.timeoutInterval = 15
         let (data, response) = try await URLSession.shared.data(for: req)
@@ -128,7 +130,7 @@ enum Updater {
 
     static func updateAlert(_ r: Release) -> NSAlert {
         let a = NSAlert()
-        a.messageText = "새 버전 ClickNoDrag \(r.version)이 나왔습니다"
+        a.messageText = "새 버전 \(AppInfo.name) \(r.version)이 나왔습니다"
         a.informativeText = "지금 쓰는 버전은 \(currentVersion)입니다."
         if let notes = r.body, let view = releaseNotesView(notes) { a.accessoryView = view }
         a.addButton(withTitle: "다운로드 페이지 열기")

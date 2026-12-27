@@ -2,7 +2,7 @@ import Cocoa
 import ServiceManagement
 import SwiftUI
 
-let agentLabel = "com.hantaehee.clicknodrag.agent"
+let agentLabel = AppInfo.id + ".agent"
 let agent = SMAppService.agent(plistName: agentLabel + ".plist")
 
 // Finder 등에서 직접 열면 launchd 쪽에 넘기고 끝낸다. 그래야 비정상 종료 때 자동으로 다시 켜진다.
@@ -14,14 +14,14 @@ if ProcessInfo.processInfo.environment["XPC_SERVICE_NAME"] != agentLabel {
         NSApplication.shared.setActivationPolicy(.accessory)
         NSApp.activate(ignoringOtherApps: true)
         let a = NSAlert()
-        a.messageText = "ClickNoDrag를 응용 프로그램 폴더로 옮겨 주세요"
-        a.informativeText = "DMG 창에서 ClickNoDrag를 Applications 폴더로 끌어 놓은 뒤, 그 폴더에서 다시 열어 주세요."
+        a.messageText = "\(AppInfo.name)를 응용 프로그램 폴더로 옮겨 주세요"
+        a.informativeText = "DMG 창에서 \(AppInfo.name)를 Applications 폴더로 끌어 놓은 뒤, 그 폴더에서 다시 열어 주세요."
         a.runModal()
         exit(0)
     }
     LoginLaunch.markManual(.standard)
     if agent.status != .enabled {
-        do { try agent.register() } catch { NSLog("ClickNoDrag register: \(error)") }
+        do { try agent.register() } catch { NSLog("\(AppInfo.name) register: \(error)") }
     }
     if agent.status == .enabled {
         let p = Process()
@@ -33,14 +33,14 @@ if ProcessInfo.processInfo.environment["XPC_SERVICE_NAME"] != agentLabel {
     if agent.status == .requiresApproval { SMAppService.openSystemSettingsLoginItems() }
     // 등록이 안 되면 자동 재실행 없이 이 프로세스로 동작한다.
 }
+SettingsImport.runOnce(into: .standard, from: UserDefaults.standard.persistentDomain(forName: SettingsImport.source))
 let settings = Settings(defaults: .standard)
 if !LoginLaunch.shouldRun(.standard, launchAtLogin: settings.launchAtLogin) { exit(0) }
 
 final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWindowDelegate {
     private let defaults = UserDefaults.standard
     private let status = Status()
-    private let log = LogStore(directory: FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-        .appendingPathComponent("ClickNoDrag/Logs"))
+    private let log = LogStore(directory: AppInfo.supportDirectory.appendingPathComponent("Logs"))
     private let tap = EventTap()
     private var item: NSStatusItem!
     private var timer: Timer?
@@ -103,10 +103,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
 
     private func updateIcon() {
         let name = !status.active ? "exclamationmark.triangle" : (settings.enabled ? "cursorarrow.click" : "cursorarrow")
-        let image = NSImage(systemSymbolName: name, accessibilityDescription: "ClickNoDrag: \(statusText)")
+        let image = NSImage(systemSymbolName: name, accessibilityDescription: "\(AppInfo.name): \(statusText)")
         image?.isTemplate = true
         item.button?.image = image
-        item.button?.toolTip = "ClickNoDrag: \(statusText)"
+        item.button?.toolTip = "\(AppInfo.name): \(statusText)"
     }
 
     private var statusText: String {
@@ -138,7 +138,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         menu.removeAllItems()
         func info(_ s: String) { let i = NSMenuItem(title: s, action: nil, keyEquivalent: ""); i.isEnabled = false; menu.addItem(i) }
         let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "?"
-        info("ClickNoDrag \(version)")
+        info("\(AppInfo.name) \(version)")
         info("상태: \(statusText)")
         if !status.active { add("손쉬운 사용 설정 열기…", #selector(openPrivacy), to: menu) }
         info("오늘 보정한 클릭 \(status.corrected)번")
@@ -160,7 +160,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         menu.addItem(.separator())
         add("로그 보기…", #selector(openLog), to: menu)
         add("설정…", #selector(openSettings), to: menu, key: ",")
-        add("업데이트 확인…", #selector(checkUpdates), to: menu)
+        if Updater.isAvailable { add("업데이트 확인…", #selector(checkUpdates), to: menu) }
         menu.addItem(.separator())
         add(settings.launchAtLogin ? "종료 (다음 로그인 때 다시 켜짐)" : "종료", #selector(quit), to: menu)
     }
@@ -171,9 +171,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         let app = NSMenu(), window = NSMenu(title: "윈도우")
         add("설정…", #selector(openSettings), to: app, key: ",")
         add("로그 보기…", #selector(openLog), to: app, key: "l")
-        add("업데이트 확인…", #selector(checkUpdates), to: app)
+        if Updater.isAvailable { add("업데이트 확인…", #selector(checkUpdates), to: app) }
         app.addItem(.separator())
-        add("ClickNoDrag 종료", #selector(quit), to: app, key: "q")
+        add("\(AppInfo.name) 종료", #selector(quit), to: app, key: "q")
         window.addItem(NSMenuItem(title: "닫기", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w"))
         for m in [app, window] { let i = NSMenuItem(); i.submenu = m; main.addItem(i) }
         return main
@@ -204,7 +204,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     @objc private func openLog() {
         show("log") {
             let w = NSWindow(contentViewController: NSHostingController(rootView: LogView(settings: settings, log: log)))
-            w.title = "ClickNoDrag 로그"
+            w.title = "\(AppInfo.name) 로그"
             w.styleMask = [.titled, .closable, .miniaturizable, .resizable]
             w.setContentSize(NSSize(width: 640, height: 480))
             return w

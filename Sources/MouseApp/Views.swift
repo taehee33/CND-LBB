@@ -28,7 +28,7 @@ func makeSettingsWindow(settings: Settings, status: Status, log: LogStore, agent
     let w = NSWindow(contentViewController: tabs)
     w.styleMask = [.titled, .closable, .miniaturizable, .resizable]
     w.toolbarStyle = .preference
-    w.title = "ClickNoDrag 설정"
+    w.title = "\(AppInfo.name) 설정"
     w.setContentSize(size)
     return w
 }
@@ -82,13 +82,17 @@ private struct GeneralTab: View {
                 Toggle("로그인 시 실행", isOn: launch)
                 Toggle("Dock에 아이콘 보이기", isOn: $settings.showInDock)
                     .help("끄면 메뉴 막대에만 나타납니다")
-                Toggle("자동으로 업데이트 확인", isOn: $settings.autoCheckUpdates)
-                    .help("하루 한 번 새 버전이 있는지 확인합니다")
-                LabeledContent(version) {
-                    HStack {
-                        Link("GitHub", destination: Updater.repoURL)
-                        Button("업데이트 확인") { Updater.checkNow() }
+                if Updater.isAvailable {
+                    Toggle("자동으로 업데이트 확인", isOn: $settings.autoCheckUpdates)
+                        .help("하루 한 번 새 버전이 있는지 확인합니다")
+                    LabeledContent(version) {
+                        HStack {
+                            Link("GitHub", destination: Updater.repoURL)
+                            Button("업데이트 확인") { Updater.checkNow() }
+                        }
                     }
+                } else {
+                    Text(version)
                 }
             }
         }
@@ -207,7 +211,7 @@ private struct SystemTab: View {
             }
             Section("시스템") {
                 LabeledContent("로그인 항목") { Button("설정 열기") { SMAppService.openSystemSettingsLoginItems() } }
-                Note("비정상 종료 때 다시 켜지려면 로그인 항목에서 ClickNoDrag가 허용돼 있어야 합니다. 로그인할 때만 켜지지 않게 하려면 일반 탭의 ‘로그인 시 실행’을 끄세요.")
+                Note("비정상 종료 때 다시 켜지려면 로그인 항목에서 \(AppInfo.name)가 허용돼 있어야 합니다. 로그인할 때만 켜지지 않게 하려면 일반 탭의 ‘로그인 시 실행’을 끄세요.")
             }
         }
     }
