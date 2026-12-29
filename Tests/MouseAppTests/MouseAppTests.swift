@@ -213,6 +213,17 @@ final class MouseAppTests: XCTestCase {
         check((try? Updater.parse(status: 500, data: json)) == nil, "서버 오류는 실패로 처리")
     }
 
+    func testLaunchHandOff() {
+        check(LoginLaunch.run("/usr/bin/true", [], timeout: 5), "성공한 명령")
+        check(!LoginLaunch.run("/usr/bin/false", [], timeout: 5) && !LoginLaunch.run("/없는/명령", [], timeout: 5), "실패한 명령")
+        let start = Date()
+        check(!LoginLaunch.run("/bin/sleep", ["30"], timeout: 0.3) && Date().timeIntervalSince(start) < 5, "끝나지 않는 명령은 기다리지 않음")
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("mouseapp-test-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let lock = dir.appendingPathComponent("running.lock")
+        check(LoginLaunch.claim(lock) && !LoginLaunch.claim(lock), "앱 하나만 동작")
+    }
+
     func testLog() throws {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("mouseapp-test-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: dir) }

@@ -27,11 +27,8 @@ if ProcessInfo.processInfo.environment["XPC_SERVICE_NAME"] != agentLabel {
         do { try agent.register() } catch { NSLog("\(AppInfo.name) register: \(error)") }
     }
     if agent.status == .enabled {
-        let p = Process()
-        p.executableURL = URL(fileURLWithPath: "/bin/launchctl")
-        p.arguments = ["kickstart", "gui/\(getuid())/\(agentLabel)"]
-        try? p.run(); p.waitUntilExit()
-        if p.terminationStatus == 0 { exit(0) }
+        if LoginLaunch.run("/bin/launchctl", ["kickstart", "gui/\(getuid())/\(agentLabel)"], timeout: 5) { exit(0) }
+        NSLog("\(AppInfo.name): launchd가 앱을 켜지 못해 직접 실행합니다")
     }
     if agent.status == .requiresApproval { SMAppService.openSystemSettingsLoginItems() }
     // 등록이 안 되면 자동 재실행 없이 이 프로세스로 동작한다.
@@ -40,6 +37,8 @@ SettingsImport.clickNoDrag.runOnce(into: .standard)
 SettingsImport.lowbluebattery.runOnce(into: .standard)
 let settings = Settings(defaults: .standard)
 if !LoginLaunch.shouldRun(.standard, launchAtLogin: settings.launchAtLogin) { exit(0) }
+// launchd가 늦게 켜도 두 개가 함께 돌지 않게 한다. 정상 종료라서 launchd가 다시 켜지도 않는다.
+if !LoginLaunch.claim(AppInfo.supportDirectory.appendingPathComponent("running.lock")) { exit(0) }
 
 /// 클릭을 메뉴 막대 버튼으로 넘기기 위해 마우스 이벤트를 받지 않는다.
 private final class PassthroughHostingView<Content: View>: NSHostingView<Content> {

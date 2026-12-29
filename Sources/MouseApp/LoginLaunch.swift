@@ -20,6 +20,29 @@ enum LoginLaunch {
         return true
     }
 
+    /// 명령을 실행해 성공했는지 돌려준다. 시간 안에 끝나지 않으면 멈추고 실패로 본다.
+    /// (launchd가 실행을 보류하면 launchctl kickstart가 끝나지 않아 앱까지 멈춘다.)
+    static func run(_ path: String, _ arguments: [String], timeout: TimeInterval) -> Bool {
+        let p = Process(), done = DispatchSemaphore(value: 0)
+        p.executableURL = URL(fileURLWithPath: path)
+        p.arguments = arguments
+        p.terminationHandler = { _ in done.signal() }
+        do { try p.run() } catch { return false }
+        guard done.wait(timeout: .now() + timeout) == .success else { p.terminate(); return false }
+        return p.terminationStatus == 0
+    }
+
+    /// 실제로 동작할 앱 하나만 잠금을 갖는다. 끝나거나 죽으면 저절로 풀린다. 다른 앱이 갖고 있을 때만 false
+    static func claim(_ file: URL) -> Bool {
+        try? FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+        let fd = open(file.path, O_CREAT | O_RDWR | O_CLOEXEC, 0o600)
+        guard fd >= 0 else { return true }
+        if flock(fd, LOCK_EX | LOCK_NB) == 0 { return true }     // 열어 둔 채로 끝까지 잠근다
+        let taken = errno == EWOULDBLOCK
+        close(fd)
+        return !taken
+    }
+
     /// 종료 메뉴 이름. 시스템 설정의 로그인 항목에서 꺼 두면 설정이 켜져 있어도 로그인 때 켜지지 않는다.
     static func quitTitle(launchAtLogin: Bool, registered: Bool) -> String {
         launchAtLogin && registered ? "종료 (다음 로그인 때 다시 켜짐)" : "종료"
