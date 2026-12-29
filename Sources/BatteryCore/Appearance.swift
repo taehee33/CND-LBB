@@ -58,9 +58,9 @@ public enum DeviceSymbol {
         ("computermouse", "마우스"), ("computermouse.fill", "채운 마우스"),
         ("magicmouse", "매직 마우스"), ("magicmouse.fill", "채운 매직 마우스"),
         ("keyboard", "키보드"), ("keyboard.fill", "채운 키보드"),
-        ("rectangle.and.hand.point.up.left", "트랙패드"), ("headphones", "헤드폰"),
-        ("gamecontroller.fill", "게임"), ("briefcase.fill", "업무"),
-        ("house.fill", "집"), ("star.fill", "별"),
+        ("rectangle.and.hand.point.up.left", "트랙패드"), ("rectangle.and.hand.point.up.left.fill", "채운 트랙패드"),
+        ("headphones", "헤드폰"), ("gamecontroller.fill", "게임"),
+        ("briefcase.fill", "업무"), ("house.fill", "집"), ("star.fill", "별"),
     ]
 }
 
@@ -168,13 +168,37 @@ public struct AppearancePicker: View {
     }
 }
 
+/// 지금 아이콘을 보여주고, 누르면 모양과 색을 고르는 창을 연다.
+public struct AppearanceButton: View {
+    let device: Device
+    let change: (AppearanceEdit) -> Void
+    @State private var isPicking = false
+
+    public init(device: Device, change: @escaping (AppearanceEdit) -> Void) {
+        self.device = device
+        self.change = change
+    }
+
+    public var body: some View {
+        Button { isPicking = true } label: {
+            HStack(spacing: 5) {
+                DeviceIcon(device: device)
+                Text("아이콘 변경…")
+            }
+        }
+        .help("아이콘 모양과 색 변경").accessibilityLabel("\(device.name) 아이콘과 색 변경")
+        .popover(isPresented: $isPicking, arrowEdge: .trailing) {
+            AppearancePicker(device: device, change: change)
+        }
+    }
+}
+
 /// 설정의 기기 항목. 아이콘을 바꾸거나 기기를 숨기고, 값을 주는 기기는 남은 시간도 켜고 끈다.
 public struct DeviceSettingRow: View {
     let device: Device
     @Binding var isShown: Bool
     @Binding var showsHoursLeft: Bool
     let change: (AppearanceEdit) -> Void
-    @State private var isPicking = false
 
     public init(device: Device, isShown: Binding<Bool>, showsHoursLeft: Binding<Bool>,
                 change: @escaping (AppearanceEdit) -> Void) {
@@ -187,11 +211,7 @@ public struct DeviceSettingRow: View {
     public var body: some View {
         LabeledContent {
             HStack(spacing: 14) {
-                Button { isPicking = true } label: { DeviceIcon(device: device).frame(width: 28) }
-                    .help("아이콘 변경").accessibilityLabel("\(device.name) 아이콘 변경")
-                    .popover(isPresented: $isPicking, arrowEdge: .trailing) {
-                        AppearancePicker(device: device, change: change)
-                    }
+                AppearanceButton(device: device, change: change)
                 Toggle("\(device.name) 표시", isOn: $isShown).labelsHidden().toggleStyle(.switch).controlSize(.small)
             }
         } label: {

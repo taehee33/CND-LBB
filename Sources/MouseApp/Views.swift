@@ -143,6 +143,9 @@ private struct MiceTab: View {
                             Text("배터리")
                             Text(device.detail(fullThreshold: battery.snapshot.fullThreshold))
                         }
+                        LabeledContent("아이콘과 색") {
+                            AppearanceButton(device: device) { battery.editAppearance(of: device.id, $0) }
+                        }
                     }
                     direction("세로 스크롤 방향", $mouse.reverseVertical)
                     direction("가로 스크롤 방향", $mouse.reverseHorizontal)
