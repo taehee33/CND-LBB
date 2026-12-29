@@ -1,6 +1,7 @@
 import AppKit
 import BatteryCore
 import Combine
+import notify
 import UserNotifications
 import WidgetKit
 
@@ -106,7 +107,18 @@ final class BatteryModel: ObservableObject {
         NSWorkspace.shared.notificationCenter.addObserver(
             forName: NSWorkspace.didWakeNotification, object: nil, queue: .main
         ) { [weak self] _ in Task { @MainActor in await self?.refresh() } }
+        observeAccessories()
         Task { await refresh() }
+    }
+
+    /// 블루투스 기기의 배터리가 등록되거나 사라지면 정기 확인을 기다리지 않고 바로 읽는다.
+    /// 공개 헤더에 없는 알림이라 오지 않을 수도 있으므로 정기 타이머는 그대로 둔다.
+    private func observeAccessories() {
+        var token: Int32 = 0
+        let result = notify_register_dispatch("com.apple.system.accpowersources.attach", &token, .main) { [weak self] _ in
+            Task { @MainActor in await self?.refresh() }
+        }
+        if result != UInt32(NOTIFY_STATUS_OK) { NSLog("\(AppInfo.name): 기기 연결 알림 등록 실패: \(result)") }
     }
 
     private func scheduleRefresh() {
