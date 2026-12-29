@@ -161,9 +161,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     }
 
     // MARK: 메뉴
-    private func add(_ title: String, _ sel: Selector, to menu: NSMenu, key: String = "", on: Bool = false, tag: Int = 0) {
+    private func add(_ title: String, _ sel: Selector, to menu: NSMenu, key: String = "", on: Bool = false) {
         let i = NSMenuItem(title: title, action: sel, keyEquivalent: key)
-        i.target = self; i.state = on ? .on : .off; i.tag = tag; menu.addItem(i)
+        i.target = self; i.state = on ? .on : .off; menu.addItem(i)
     }
 
     func menuNeedsUpdate(_ menu: NSMenu) {
@@ -176,6 +176,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         batteries.view = list
         menu.addItem(batteries)
         menu.addItem(.separator())
+        add("설정…", #selector(openSettings), to: menu, key: ",")
+        add("클릭 보정 사용", #selector(toggle), to: menu, on: settings.enabled)
+        if Updater.isAvailable { add("업데이트 확인…", #selector(checkUpdates), to: menu) }
+        menu.addItem(.separator())
         func info(_ s: String) { let i = NSMenuItem(title: s, action: nil, keyEquivalent: ""); i.isEnabled = false; menu.addItem(i) }
         let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "?"
         info("\(AppInfo.name) \(version)")
@@ -183,24 +187,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         if !status.active { add("손쉬운 사용 설정 열기…", #selector(openPrivacy), to: menu) }
         info("오늘 보정한 클릭 \(status.corrected)번")
         info("기준을 넘은 짧은 이동 \(status.missed)번")
-        menu.addItem(.separator())
-        add("클릭 보정 사용", #selector(toggle), to: menu, on: settings.enabled)
-        let sub = NSMenu()
-        for (slot, name) in Settings.buttonNames.enumerated() {
-            let choices = NSMenu()
-            for px in Settings.thresholdChoices {
-                add(Settings.thresholdName(px, slot: slot), #selector(pick(_:)), to: choices, on: settings.thresholds[slot] == px, tag: slot * 100 + px)
-            }
-            let px = settings.thresholds[slot]
-            let row = NSMenuItem(title: "\(name): " + (px == 0 ? "보정 안 함 · 로그 안 남김" : "\(px)px"), action: nil, keyEquivalent: "")
-            row.submenu = choices; sub.addItem(row)
-        }
-        let parent = NSMenuItem(title: settings.mice.contains { $0.thresholds != nil } ? "보정 기준 (공통)" : "보정 기준", action: nil, keyEquivalent: "")
-        parent.submenu = sub; menu.addItem(parent)
-        menu.addItem(.separator())
-        add("로그 보기…", #selector(openLog), to: menu)
-        add("설정…", #selector(openSettings), to: menu, key: ",")
-        if Updater.isAvailable { add("업데이트 확인…", #selector(checkUpdates), to: menu) }
         menu.addItem(.separator())
         add(LoginLaunch.quitTitle(launchAtLogin: settings.launchAtLogin, registered: agent.status == .enabled), #selector(quit), to: menu)
     }
@@ -254,7 +240,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     }
     @objc private func checkUpdates() { Updater.checkNow() }
     @objc private func toggle() { settings.enabled.toggle() }
-    @objc private func pick(_ s: NSMenuItem) { settings.thresholds[s.tag / 100] = s.tag % 100 }
     @objc private func openPrivacy() {
         openAccessibilitySettings()
     }
