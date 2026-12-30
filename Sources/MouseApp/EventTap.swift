@@ -25,6 +25,9 @@ final class EventTap {
     private var filter = ClickFilter()
     private var senders: [UInt64: Mouse?] = [:]       // 기기 조회 결과. 알 수 없는 기기는 nil로 기억한다
     private var lastWheel: String?
+    private var smooth = SmoothScroll()
+    private var smoothTimer: CFRunLoopTimer?
+    private var smoothTime = 0.0
 
     var isActive: Bool { port.map { CGEvent.tapIsEnabled(tap: $0) } ?? false }
 
@@ -51,6 +54,7 @@ final class EventTap {
         let ready = DispatchSemaphore(value: 0)
         let thread = Thread { [weak self] in
             self?.filter.reset()
+            self?.stopSmooth()
             self?.runLoop = CFRunLoopGetCurrent()
             CFRunLoopAddSource(CFRunLoopGetCurrent(), source, .commonModes)
             ready.signal()
@@ -93,8 +97,10 @@ final class EventTap {
         switch type {
         case .tapDisabledByTimeout, .tapDisabledByUserInput:
             filter.reset()
+            stopSmooth()
             if let port { CGEvent.tapEnable(tap: port, enable: true) }
         case .leftMouseDown, .rightMouseDown, .otherMouseDown:
+            stopSmooth()
             filter.down(button: button, at: event.location, time: now, threshold: threshold(for: button, event))
         case .leftMouseDragged, .rightMouseDragged, .otherMouseDragged:
             if filter.shouldDropDrag(button: button, at: event.location) { return nil }
@@ -102,19 +108,51 @@ final class EventTap {
             guard let outcome = filter.up(button: button, at: event.location, time: now) else { break }
             if outcome.kind == .corrected { event.location = outcome.start }
             DispatchQueue.main.async { self.onResult?(button, outcome) }
-        case .scrollWheel: wheel(event)
+        case .scrollWheel: if wheel(event) { return nil }
         default: break
         }
         return pass
     }
 
-    private func wheel(_ event: CGEvent) {
-        guard let found = device(of: event) else { return }
-        if let saved = mice[found.id], saved.reverseVertical || saved.reverseHorizontal {
+    /// 부드러운 스크롤로 바꿔 보낼 것이라 원래 이벤트를 버려야 하면 true
+    private func wheel(_ event: CGEvent) -> Bool {
+        if event.getIntegerValueField(.eventSourceUserData) == SmoothScroll.mark { return false }
+        guard let found = device(of: event) else { return false }
+        let saved = mice[found.id]
+        if let saved, saved.reverseVertical || saved.reverseHorizontal {
             WheelSource.reverse(event, vertical: saved.reverseVertical, horizontal: saved.reverseHorizontal)
         }
-        guard lastWheel != found.id else { return }
-        lastWheel = found.id
-        DispatchQueue.main.async { self.onWheel?(found) }
+        if lastWheel != found.id {
+            lastWheel = found.id
+            DispatchQueue.main.async { self.onWheel?(found) }
+        }
+        guard saved?.smooth == true, !found.isTrackpad, let lines = SmoothScroll.lines(of: event) else {
+            stopSmooth()
+            return false
+        }
+        smooth.add(x: lines.x, y: lines.y)
+        startSmooth()
+        return true
+    }
+
+    private func startSmooth() {
+        guard smoothTimer == nil else { return }
+        let now = CFAbsoluteTimeGetCurrent()
+        smoothTime = now - SmoothScroll.interval
+        let timer = CFRunLoopTimerCreateWithHandler(nil, now, SmoothScroll.interval, 0, 0) { [weak self] _ in self?.stepSmooth() }
+        smoothTimer = timer
+        CFRunLoopAddTimer(CFRunLoopGetCurrent(), timer, .commonModes)
+    }
+    private func stepSmooth() {
+        let now = CFAbsoluteTimeGetCurrent()
+        let move = smooth.step(min(max(now - smoothTime, 0), 0.05))
+        smoothTime = now
+        if move != (0, 0) { SmoothScroll.event(x: move.x, y: move.y)?.post(tap: .cgSessionEventTap) }
+        if !smooth.isMoving { stopSmooth() }
+    }
+    private func stopSmooth() {
+        smooth.reset()
+        if let smoothTimer { CFRunLoopTimerInvalidate(smoothTimer) }
+        smoothTimer = nil
     }
 }

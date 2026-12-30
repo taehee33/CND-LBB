@@ -72,6 +72,37 @@ final class MouseAppTests: XCTestCase {
         }
     }
 
+    func testSmoothScroll() throws {
+        func run(_ s: inout SmoothScroll, dt: Double = SmoothScroll.interval) -> [Int32] {
+            var out: [Int32] = []
+            while s.isMoving && out.count < 1000 { out.append(s.step(dt).y) }
+            return out
+        }
+        for dt in [1.0 / 120, 1.0 / 60, 0.013] {
+            for lines in [1.0, -1.0, 3.3, -12.6] {
+                var s = SmoothScroll(); s.add(x: 0, y: lines)
+                let moves = run(&s, dt: dt)
+                check(abs(Double(moves.reduce(0, +)) - lines * SmoothScroll.pixelsPerLine) <= 1, "나눠도 전체 거리는 그대로: \(lines)줄")
+                check(moves.count > 5 && Double(moves.count) * dt < 1, "여러 번에 나눠 1초 안에 끝남")
+                check(moves.allSatisfy { Double($0) * lines >= 0 }, "거꾸로 튀지 않음")
+            }
+        }
+        var s = SmoothScroll(); s.add(x: 0, y: 0.1)
+        check(run(&s).reduce(0, +) == 40, "천천히 굴려도 한 줄은 움직임")
+        s.add(x: 0, y: 5); _ = s.step(0.01); s.add(x: 0, y: -1)
+        check(run(&s).reduce(0, +) == -40, "반대로 굴리면 남은 이동을 버림")
+        s.add(x: 2, y: 0); s.reset()
+        check(!s.isMoving && s.step(0.01) == (0, 0), "멈추면 더 움직이지 않음")
+
+        let wheel = scroll(1, 0)
+        check(SmoothScroll.lines(of: wheel)?.y == 1, "일반 휠은 나눔")
+        wheel.flags = .maskCommand
+        check(SmoothScroll.lines(of: wheel) == nil, "보조 키를 누르면 그대로")
+        check(SmoothScroll.lines(of: scroll(5, 0, unit: .pixel)) == nil, "이미 부드러운 이벤트는 그대로")
+        let made = SmoothScroll.event(x: 0, y: -7)!
+        check(made.getIntegerValueField(.eventSourceUserData) == SmoothScroll.mark && values(made)[2] == -7, "만든 이벤트에 표시와 픽셀 값이 있음")
+    }
+
     func testWheelDevice() throws {
         let dex = WheelSource.mouse(vendor: 0x46d, product: 0xc54d, name: "USB Receiver", acceleration: "HIDMouseAcceleration")
         check(dex == Mouse(id: "046d:c54d", product: "USB Receiver"), "수신기로 연결한 마우스는 등록하고 방향은 그대로")
@@ -113,7 +144,7 @@ final class MouseAppTests: XCTestCase {
 
         let saved = Data(#"[{"id":"046d:c54d","product":"USB Receiver","name":"DEX2","reverseVertical":true,"reverseHorizontal":false}]"#.utf8)
         let old = try JSONDecoder().decode([Mouse].self, from: saved)[0]
-        check(old.reverseVertical && old.name == "DEX2" && !old.isTrackpad && old.thresholds == nil, "이전 버전에서 저장한 목록도 읽음")
+        check(old.reverseVertical && old.name == "DEX2" && !old.isTrackpad && old.thresholds == nil && old.smooth == nil, "이전 버전에서 저장한 목록도 읽음")
 
         let suite = "mouseapp-own-\(getpid())"
         let ud = UserDefaults(suiteName: suite)!

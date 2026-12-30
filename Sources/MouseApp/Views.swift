@@ -149,6 +149,12 @@ private struct MiceTab: View {
                     }
                     direction("세로 스크롤 방향", $mouse.reverseVertical)
                     direction("가로 스크롤 방향", $mouse.reverseHorizontal)
+                    if !mouse.isTrackpad {
+                        Toggle(isOn: Binding(get: { mouse.smooth == true }, set: { mouse.smooth = $0 ? true : nil })) {
+                            Text("부드러운 스크롤")
+                            Text("휠 한 칸을 여러 번에 나눠 움직입니다. 보조 키를 누르고 굴릴 때는 적용되지 않습니다.")
+                        }
+                    }
                     if !mouse.isTrackpad { OwnThresholds(settings: settings, mouse: $mouse) }
                 }
             }

@@ -12,6 +12,7 @@ struct Mouse: Codable, Identifiable, Equatable {
     var reverseHorizontal = false
     // 나중에 추가한 값은 이전에 저장한 목록도 읽을 수 있게 옵셔널로 둔다
     var trackpad: Bool?         // 트랙패드면 true
+    var smooth: Bool?           // true면 부드러운 스크롤. 마우스에만 쓴다
     var thresholds: [Int]?      // 이 마우스만의 버튼별 클릭 보정 기준. nil이면 공통 기준
 
     static let builtInTrackpad = Mouse(id: "builtin-trackpad", product: "내장 트랙패드", trackpad: true)
